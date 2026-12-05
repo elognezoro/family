@@ -401,11 +401,14 @@ function resultatsVisibles(s, ph, superAdmin) {
   return !!superAdmin && (ph === 'test' || ph === 'clos');
 }
 
-// Bouton de l'accueil : jusqu'à 10 jours après la clôture
-function bouton(s, maintenant = new Date()) {
+// Bouton de l'accueil : jusqu'à 10 jours après la clôture, sauf s'il est maintenu en
+// permanence. BOUTON_PERMANENT : demande du super admin (5 décembre 2026) — la bande reste
+// sur l'accueil jusqu'à ce qu'il demande de l'enlever (repasser alors à false).
+const BOUTON_PERMANENT = true;
+function bouton(s, maintenant = new Date(), permanent = BOUTON_PERMANENT) {
   if (!s) return null;
   const ph = phase(s, maintenant);
-  if (ph === 'clos' && maintenant - s.fin > 10 * 24 * 3600 * 1000) return null;
+  if (ph === 'clos' && !permanent && maintenant - s.fin > 10 * 24 * 3600 * 1000) return null;
   const h = (d) => { const x = new Date(d); return x.getUTCHours() + ' h' + (x.getUTCMinutes() ? ' ' + String(x.getUTCMinutes()).padStart(2, '0') : ''); };
   const libelles = {
     test: 'Élection du Président de l’AIDUS — espace de vote (tests en cours)',
@@ -443,7 +446,7 @@ function plageGmt(s) {
 
 module.exports = {
   SCRUTIN, NUL, DUREE_CODE, ESSAIS_MAX, ENVOIS_MAX, ENVOIS_ELECTEUR_MAX, EMAIL_RE, DUREE_LIEN, DUREE_SESSION_BUREAU,
-  norm, PIECES, normPiece, pieceValide, clePiece, formatPiece, annee, phase, voteOuvert, echeanceReinitialisation,
+  norm, PIECES, normPiece, pieceValide, clePiece, formatPiece, annee, phase, voteOuvert, echeanceReinitialisation, BOUTON_PERMANENT,
   filtreVotesReels, nbVotesReels, effacerVotes, assurerReinitialisation, charger,
   ACTEUR_SYSTEME, empreinteJournal, journaliser, verifierJournal, acteurDe, controleUrne, ordreEmargement, correspond, trouverElecteur,
   emailsListe, masquerEmail, melanger, genererCode, hacherCode, codeJuste, enregistrerVote,
