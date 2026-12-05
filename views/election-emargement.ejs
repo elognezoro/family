@@ -1,8 +1,8 @@
 <%# Liste d'émargement de l'élection AIDUS (routes/elections.js) : super admin et membres du bureau de vote.
     Locals : s, mode (connexion | confirmer | liste), jeton, refuse (connecté sans accès : candidat ou représentant) ;
     en mode liste : acces { superAdmin, membre },
-    electeurs (avec emargements et rang : votants en tête, du plus récent au plus ancien), part, horodatagesPieces ({ idPièce: { recu, pris, source, ecartTexte, alerte } }),
-    ph, maintenant ; formatGmt, formatPiece, plageGmt %>
+    electeurs (avec emargements et rang : votants en tête, du plus récent au plus ancien), part,
+    ph, maintenant ; formatGmt, plageGmt. Aucune pièce d'identité n'est enregistrée. %>
 <section class="container space election emargement">
   <div class="space__head">
     <div>
@@ -66,7 +66,7 @@
 
     <div class="panel">
       <div class="emargement-outils">
-        <input type="search" id="emRecherche" placeholder="Rechercher un nom, une classe, une pièce…" aria-label="Rechercher dans la liste">
+        <input type="search" id="emRecherche" placeholder="Rechercher un nom, une classe…" aria-label="Rechercher dans la liste">
         <select id="emFiltre" aria-label="Filtrer la liste">
           <option value="tous">Tous les électeurs (<%= electeurs.length %>)</option>
           <option value="vote">Ont voté (<%= votants.length %>)</option>
@@ -77,9 +77,9 @@
       </div>
       <p class="muted election-aide">Mise à jour : <%= formatGmt(maintenant) %>. L’émargement indique qui a voté, jamais pour qui.</p>
       <div class="table-wrap"><table class="table emargement-table">
-        <thead><tr><th title="Rang d’émargement : 1 = premier électeur à avoir voté">N°</th><th>Électeur</th><th>Classe</th><th>Émargement (GMT)</th><th>Pièce d’identité</th><th>Pièce jointe</th><% if (acces.superAdmin) { %><th>E-mail</th><th>IP</th><% } %></tr></thead>
+        <thead><tr><th title="Rang d’émargement : 1 = premier électeur à avoir voté">N°</th><th>Électeur</th><th>Classe</th><th>Émargement (GMT)</th><% if (acces.superAdmin) { %><th>E-mail</th><th>IP</th><% } %></tr></thead>
         <tbody>
-          <% var colonnes = acces.superAdmin ? 8 : 6, separateur = false; %>
+          <% var colonnes = acces.superAdmin ? 6 : 4, separateur = false; %>
           <% if (votants.length) { %>
             <tr class="emargement-separateur" data-vote="separateur"><td colspan="<%= colonnes %>">✅ Ont voté : <%= votants.length %> — du plus récent au plus ancien</td></tr>
           <% } %>
@@ -92,9 +92,6 @@
               <td><%= nom %></td>
               <td><%= e.classe %></td>
               <td><% if (m) { %><span title="<%= formatGmt(m.voteLe) %>">✅ <%= heure(m.voteLe) %></span> · <%= m.mode === 'presentiel' ? 'bureau' : 'en ligne' %><% } else { %>—<% } %></td>
-              <td><%= m ? formatPiece(m.cni) : '' %></td>
-              <td><% if (m && m.pieceId) { var h = (typeof horodatagesPieces !== 'undefined' && horodatagesPieces[m.pieceId]) || null; %><a href="/elections/aidus/emargement/pieces/<%= m.pieceId %>" target="_blank" rel="noopener" data-piece data-nom="<%= nom %>" data-numero="<%= formatPiece(m.cni) %>"
-                  data-recu="<%= h ? h.recu : '' %>" data-pris="<%= h && h.pris ? h.pris : '' %>" data-source="<%= h && h.source ? h.source : '' %>" data-ecart="<%= h && h.ecartTexte ? h.ecartTexte : '' %>" data-alerte="<%= h && h.alerte ? '1' : '' %>">📎 Voir</a><% if (h && h.alerte) { %> <span class="emargement-alerte" title="Horodatage à vérifier : photo prise longtemps avant sa réception, ou heure de prise inconnue">⚠️</span><% } %><% } else if (m) { %><span class="muted"><%= m.mode === 'presentiel' ? 'contrôlée au bureau' : '—' %></span><% } %></td>
               <% if (acces.superAdmin) { %><td><%= m ? (m.email || '') : '' %></td><td><%= m ? (m.ip || '') : '' %></td><% } %>
             </tr>
           <% }) %>
@@ -102,16 +99,6 @@
       </table></div>
       <p class="muted" id="emVide" hidden>Aucun électeur ne correspond à la recherche.</p>
     </div>
-
-    <dialog class="emargement-visionneuse" id="emVisionneuse" aria-labelledby="emVisionneuseTitre">
-      <div class="emargement-visionneuse__tete">
-        <div><strong id="emVisionneuseTitre"></strong><br><span class="muted" id="emVisionneuseNumero"></span><br><span class="emargement-horodatage" id="emVisionneuseHorodatage"></span></div>
-        <button type="button" class="btn btn--ghost btn--sm" id="emFermer">Fermer ✕</button>
-      </div>
-      <img id="emVisionneuseImage" alt="Pièce d’identité jointe au vote">
-      <p class="election-alerte" id="emVisionneuseErreur" hidden>La pièce n’a pas pu être affichée : votre session a peut-être expiré. Rechargez la page.</p>
-      <p class="muted election-aide" style="margin:8px 0 0;">Comparez le nom, la photo et le numéro de la pièce avec l’électeur inscrit. <a id="emVisionneuseLien" href="#" target="_blank" rel="noopener">Ouvrir en grand</a></p>
-    </dialog>
 
     <script>
       (function () {
@@ -137,37 +124,9 @@
         auto.addEventListener('change', function () { garder('a', auto.checked ? '1' : '0'); });
         appliquer();
 
-        var dlg = document.getElementById('emVisionneuse');
-        document.querySelectorAll('[data-piece]').forEach(function (a) {
-          a.addEventListener('click', function (ev) {
-            if (!dlg.showModal) return;
-            ev.preventDefault();
-            document.getElementById('emVisionneuseTitre').textContent = a.dataset.nom;
-            document.getElementById('emVisionneuseNumero').textContent = 'Pièce déclarée : ' + a.dataset.numero;
-            var hor = document.getElementById('emVisionneuseHorodatage');
-            hor.textContent = a.dataset.recu
-              ? '🕒 Reçue par le site : ' + a.dataset.recu + (a.dataset.pris ? ' · prise : ' + a.dataset.pris + ' (heure de l’appareil' + (a.dataset.source ? ', ' + a.dataset.source : '') + ') · ' + a.dataset.ecart : ' · heure de prise inconnue')
-              : '';
-            hor.classList.toggle('is-alerte', !!a.dataset.alerte);
-            var image = document.getElementById('emVisionneuseImage'), erreur = document.getElementById('emVisionneuseErreur');
-            erreur.hidden = true; image.hidden = false;
-            image.onerror = function () { image.hidden = true; erreur.hidden = false; };
-            image.src = a.href;
-            document.getElementById('emVisionneuseLien').href = a.href;
-            dlg.showModal();
-          });
-        });
-        document.getElementById('emFermer').addEventListener('click', function () { dlg.close(); });
-        // Clic sur le fond (hors de la fenêtre) : fermeture ; un clic dans la marge intérieure ne ferme pas
-        dlg.addEventListener('click', function (ev) {
-          if (ev.target !== dlg) return;
-          var r = dlg.getBoundingClientRect();
-          if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) dlg.close();
-        });
-
-        // Liste en direct : rechargement toutes les 30 s (sauf pendant une saisie ou une vérification de pièce)
+        // Liste en direct : rechargement toutes les 30 s (sauf pendant une saisie)
         setInterval(function () {
-          if (auto.checked && !dlg.open && document.activeElement !== champ && !document.hidden) location.reload();
+          if (auto.checked && document.activeElement !== champ && !document.hidden) location.reload();
         }, 30000);
       })();
     </script>

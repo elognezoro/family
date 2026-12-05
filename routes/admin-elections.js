@@ -2,7 +2,8 @@
 // Candidats (nom, photo, présentation), dates du scrutin, effacement des votes de
 // test et réinitialisation, publication des résultats après la clôture, terminal
 // du bureau de vote (présentiel), membres du bureau de vote et représentants des
-// candidats (enregistrés par e-mail), suppression des pièces d'identité après l'élection.
+// candidats (enregistrés par e-mail), adresses e-mail de la liste électorale (import).
+// Aucune pièce d'identité n'est demandée ni enregistrée (réforme du 5 décembre 2026).
 // Chaque action est inscrite au journal des opérations (lisible par le bureau de vote et
 // les candidats) ; aucune ne peut modifier un vote émis le jour du scrutin (verrous ici et
 // en base : scripts/migrate-elections-integrite.js).
@@ -57,26 +58,27 @@ router.get('/', async (req, res) => {
   try { s = await el.charger(prisma, maintenant); } catch (e) { console.warn('[admin/elections] :', e.message); }
   if (!s) return go(res, '/admin', 'error', 'Aucun scrutin : importez d’abord la liste électorale (scripts/importer-electeurs.js).');
   const ph = el.phase(s, maintenant);
-  const [candidats, part, enAttente, derniers, membres, pieces, votesReels] = await Promise.all([
+  const [candidats, part, enAttente, derniers, membres, electeurs, votesReels] = await Promise.all([
     prisma.scrutinCandidat.findMany({ where: { scrutinId: s.id }, orderBy: [{ ordre: 'asc' }, { createdAt: 'asc' }] }),
     el.participation(prisma, s.id),
     prisma.voteEnAttente.count({ where: { scrutinId: s.id, expireAt: { gt: maintenant } } }),
     prisma.emargement.findMany({ where: { scrutinId: s.id }, orderBy: { voteLe: 'desc' }, take: 15, include: { electeur: { select: { civilite: true, nom: true, prenom: true, classe: true } } } }),
     prisma.membreBureau.findMany({ where: { scrutinId: s.id }, orderBy: { createdAt: 'asc' } }),
-    prisma.electionPiece.aggregate({ where: { scrutinId: s.id }, _count: { _all: true }, _sum: { taille: true } }),
+    prisma.electeur.findMany({ where: { scrutinId: s.id }, select: { emails: true } }),
     el.nbVotesReels(prisma, s),
   ]);
+  const avecEmail = electeurs.filter((e) => el.emailsListe(e).length).length;
   res.render('admin/elections', {
     title: 'Élections — Admin EduWeb',
     bodyClass: 'page-admin',
     s, ph, candidats, part, enAttente, derniers,
     membres: membres.filter((m) => (m.role || 'bureau') === 'bureau'),
     representants: membres.filter((m) => m.role === 'candidat'),
-    pieces: { nombre: pieces._count._all, taille: pieces._sum.taille || 0 },
+    listeEmails: { avec: avecEmail, sans: electeurs.length - avecEmail },
     resultats: el.resultatsVisibles(s, ph, true) ? await el.resultats(prisma, s) : null,
     terminal: estTerminal(req, res, s),
     candidatsVerrouilles: voteCommence(s), votesReels,
-    champGmt, formatGmt: el.formatGmt, formatPiece: el.formatPiece, plageGmt: el.plageGmt, masquerEmail: el.masquerEmail,
+    champGmt, formatGmt: el.formatGmt, plageGmt: el.plageGmt, masquerEmail: el.masquerEmail,
   });
 });
 
@@ -268,19 +270,58 @@ router.post('/bureau/:id/supprimer', async (req, res) => {
   return go(res, RETOUR + (m.role === 'candidat' ? '#representants' : '#bureau'), 'success', `${m.email} n’a plus accès.`);
 });
 
-// Après la clôture : suppression des pièces d'identité (vérifications terminées)
-router.post('/effacer-pieces', async (req, res) => {
+// Adresses e-mail de la liste électorale : en ligne, le code de confirmation n'est envoyé qu'à
+// ces adresses. Import « Nom ; Prénoms ; Année d'entrée ; Année du diplôme ; e-mail(s) » : adresses
+// ajoutées à celles déjà connues (jamais retirées) ; une adresse déjà attribuée à un autre électeur
+// est refusée (une adresse = un électeur). Inscrit au journal, nombres seulement (aucune adresse).
+router.post('/emails', async (req, res) => {
   const s = await el.charger(prisma);
-  if (el.phase(s) !== 'clos') return go(res, RETOUR + '#pieces', 'error', 'Les pièces d’identité ne peuvent être supprimées qu’après la clôture du vote.');
-  if (req.body.confirmation !== 'SUPPRIMER') return go(res, RETOUR + '#pieces', 'error', 'Tapez SUPPRIMER pour confirmer.');
-  const n = await prisma.electionPiece.count({ where: { scrutinId: s.id } });
-  await prisma.$transaction(async (tx) => {
-    await tx.emargement.updateMany({ where: { scrutinId: s.id }, data: { pieceId: null } });
-    await tx.voteEnAttente.updateMany({ where: { scrutinId: s.id }, data: { pieceId: null } });
-    await tx.electionPiece.deleteMany({ where: { scrutinId: s.id } });
-  }, { timeout: 30000 });
-  await journal(req, 'Pièces d’identité supprimées', `${n} pièce(s) supprimée(s) après vérification ; l’émargement est conservé.`);
-  return go(res, RETOUR + '#pieces', 'success', 'Pièces d’identité supprimées. L’émargement est conservé.');
+  // La liste ne change pas pendant le vote, ni après un vote clos avec des votes réels
+  // (une adresse ajoutée pendant le vote permettrait de voter à la place de l'électeur)
+  const ph = el.phase(s);
+  if (ph === 'ouvert') return go(res, RETOUR + '#emails', 'error', 'Le vote est en cours : la liste électorale ne change pas pendant le vote.');
+  if (ph === 'clos' && await el.nbVotesReels(prisma, s)) return go(res, RETOUR + '#emails', 'error', 'Le vote est clos : la liste électorale ne change plus.');
+  const lignes = el.lireImportEmails(String(req.body.import || '').slice(0, 200000));
+  if (!lignes.length) return go(res, RETOUR + '#emails', 'error', 'Collez au moins une ligne : Nom ; Prénoms ; Année d’entrée ; Année du diplôme ; e-mail.');
+  const electeurs = await prisma.electeur.findMany({
+    where: { scrutinId: s.id },
+    select: { id: true, civilite: true, nom: true, prenom: true, anneeEntree: true, anneeDiplome: true, arriveeEn: true, emails: true },
+  });
+  const proprietaire = new Map(); // adresse → électeur
+  for (const e of electeurs) for (const m of el.emailsListe(e)) if (!proprietaire.has(m)) proprietaire.set(m, e.id);
+  const nouvelles = new Map(); // électeur → adresses après import
+  const noms = new Map(); // électeur → nom (journal : les observateurs voient QUI a reçu une adresse, jamais laquelle)
+  const bilan = { deja: 0, invalides: [], introuvables: [], ambigus: [], conflits: [] };
+  for (const l of lignes) {
+    if (l.erreur) { bilan.invalides.push(l.ligne); continue; }
+    const e = el.trouverElecteur(electeurs, l.saisie);
+    if (e === 'ambigu') { bilan.ambigus.push(l.ligne); continue; }
+    if (!e) { bilan.introuvables.push(l.ligne); continue; }
+    if (l.emails.some((m) => proprietaire.has(m) && proprietaire.get(m) !== e.id)) { bilan.conflits.push(l.ligne); continue; }
+    const avant = nouvelles.has(e.id) ? nouvelles.get(e.id) : el.emailsListe(e).join(', ');
+    const apres = el.fusionnerEmails(avant, l.emails);
+    l.emails.forEach((m) => proprietaire.set(m, e.id));
+    if (apres === avant) { bilan.deja += 1; continue; }
+    nouvelles.set(e.id, apres);
+    noms.set(e.id, [e.civilite, e.nom, e.prenom].filter(Boolean).join(' '));
+  }
+  if (nouvelles.size) {
+    await prisma.$transaction([...nouvelles].map(([id, emails]) => prisma.electeur.update({ where: { id }, data: { emails } })), { timeout: 30000 });
+  }
+  const lignesDe = (t) => (t.length > 12 ? t.slice(0, 12).join(', ') + '…' : t.join(', '));
+  const refus = [
+    bilan.introuvables.length ? `${bilan.introuvables.length} sans électeur correspondant (ligne${bilan.introuvables.length > 1 ? 's' : ''} ${lignesDe(bilan.introuvables)})` : null,
+    bilan.ambigus.length ? `${bilan.ambigus.length} correspondant à plusieurs électeurs (${lignesDe(bilan.ambigus)})` : null,
+    bilan.conflits.length ? `${bilan.conflits.length} avec une adresse déjà attribuée à un autre électeur (${lignesDe(bilan.conflits)})` : null,
+    bilan.invalides.length ? `${bilan.invalides.length} incomplète${bilan.invalides.length > 1 ? 's' : ''} ou mal formée${bilan.invalides.length > 1 ? 's' : ''} (${lignesDe(bilan.invalides)})` : null,
+  ].filter(Boolean);
+  if (nouvelles.size) {
+    const refusees = bilan.invalides.length + bilan.introuvables.length + bilan.ambigus.length + bilan.conflits.length;
+    await journal(req, 'Adresses e-mail ajoutées à la liste électorale',
+      `${nouvelles.size} électeur(s) mis à jour (adresses non reproduites) : ${[...noms.values()].join(', ')}. ${bilan.deja} ligne(s) déjà à jour ; ${refusees} ligne(s) refusée(s).`);
+  }
+  const message = `${nouvelles.size} électeur(s) mis à jour, ${bilan.deja} déjà à jour.` + (refus.length ? ` Lignes refusées : ${refus.join(' ; ')}.` : '');
+  return go(res, RETOUR + '#emails', refus.length && !nouvelles.size ? 'error' : 'success', message);
 });
 
 module.exports = router;

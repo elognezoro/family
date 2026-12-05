@@ -1,12 +1,11 @@
 // Espace de vote en ligne (élection du Président de l'AIDUS) — /elections/aidus
-// Parcours : 1. identification (liste électorale + pièce d'identité) → 2. bulletin
-// (choix du candidat, e-mail, photo de la pièce prise directement) → 3. code de confirmation
-// reçu par e-mail, saisi sur le même appareil → vote enregistré (émargement +
-// bulletin anonyme). Liste d'émargement : super admin et membres du bureau de vote
-// (connexion par lien reçu par e-mail). Règles et secret du vote : services/elections.js.
+// Parcours : 1. identification (liste électorale) → 2. bulletin (choix du candidat, adresse
+// e-mail de la liste électorale) → 3. code de confirmation reçu à cette adresse, saisi sur
+// le même appareil → vote enregistré (émargement + bulletin anonyme). Aucune pièce
+// d'identité n'est demandée ni enregistrée. Liste d'émargement : super admin et membres du
+// bureau de vote (connexion par lien reçu par e-mail). Règles et secret du vote : services/elections.js.
 const crypto = require('crypto');
 const express = require('express');
-const multer = require('multer');
 const Cookies = require('cookies');
 const router = express.Router();
 const prisma = require('../data/prisma-store');
@@ -14,14 +13,18 @@ const APP = require('../config/app');
 const { go } = require('../middleware/auth');
 const email = require('../services/email');
 const el = require('../services/elections');
-const horodatages = require('../services/horodatage');
 
 const PAGE = '/elections/aidus';
 const RETOUR = PAGE + '#vote';
 const EMARGEMENT = PAGE + '/emargement';
 const JOURNAL = PAGE + '/journal';
 const COOKIE_BUREAU = 'eduweb_bureau_vote';
-const APERCU_PIECE = 30 * 60 * 1000; // aperçu de sa pièce déjà jointe : 30 minutes au plus
+// En ligne, sans adresse sur la liste électorale : pas de vote en ligne. Le Comité ne complète
+// la liste qu'en dehors du vote (jamais pendant) : le conseil dépend donc de la phase.
+const sansEmail = (ph) => 'Aucune adresse e-mail n’est enregistrée pour vous sur la liste électorale : le vote en ligne n’est donc pas possible. '
+  + (ph === 'ouvert'
+    ? 'Votez au bureau de vote (la liste électorale ne change pas pendant le vote).'
+    : 'Votez au bureau de vote, ou demandez au Comité électoral d’ajouter votre adresse avant l’ouverture du vote.');
 const CLES = [process.env.SESSION_SECRET || 'eduweb_dev_secret'];
 
 // Terminal du bureau de vote (présentiel) : cookie signé portant la clé du scrutin
@@ -73,20 +76,6 @@ function noter(cle) {
   if (_essais.size > 5000) _essais.clear();
 }
 
-// Pièce d'identité jointe (vote en ligne) : image réduite dans le navigateur avant
-// l'envoi ; 4 Mo au plus (limite des requêtes sur Vercel : 4,5 Mo) ; JPEG, PNG, WebP
-const uploadPiece = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 4 * 1024 * 1024, files: 1 },
-  fileFilter: (req, file, cb) => { const ok = /^image\/(jpe?g|png|webp)$/i.test(file.mimetype); cb(ok ? null : new Error('format'), ok); },
-});
-function pieceMiddleware(req, res, next) {
-  uploadPiece.single('piece')(req, res, (err) => {
-    if (err) req._pieceErreur = err.code === 'LIMIT_FILE_SIZE' ? 'Image trop lourde (4 Mo au plus) : reprenez la photo ou réduisez-la.' : 'Photo refusée : reprenez la photo de votre pièce d’identité.';
-    next();
-  });
-}
-
 // Adresse du site pour les liens envoyés par e-mail (aperçus Vercel : leur propre adresse)
 const baseLiens = (req) => (/\.vercel\.app$/i.test(req.hostname || '') ? `${req.protocol}://${req.get('host')}` : APP.baseUrl(req));
 
@@ -100,7 +89,7 @@ async function connecte(req) {
   if (!membre) { delete req.session.bureauVote; return null; }
   return { superAdmin: false, membre };
 }
-// Liste d'émargement et pièces d'identité : super admin et membres du bureau de vote
+// Liste d'émargement : super admin et membres du bureau de vote
 async function accesEmargement(req) {
   const c = await connecte(req);
   return c && (c.superAdmin || (c.membre.role || 'bureau') === 'bureau') ? c : null;
@@ -136,32 +125,24 @@ router.get('/aidus', async (req, res) => {
   if (st.attenteId) {
     attente = await prisma.voteEnAttente.findUnique({ where: { id: st.attenteId } }).catch(() => null);
     if (!attente || attente.expireAt < maintenant || attente.terminal !== st.terminal) { attente = null; delete st.attenteId; }
-    // Choix introuvable dans la session (envoi interrompu…) : retour au bulletin, pièce gardée
+    // Choix introuvable dans la session (envoi interrompu…) : retour au bulletin
     else if (!st.choix || (st.choix !== el.NUL && !candidats.some((c) => c.id === st.choix))) {
-      await el.annulerAttente(prisma, attente, { garderPiece: true }).catch(() => {});
+      await el.annulerAttente(prisma, attente).catch(() => {});
       attente = null;
       delete st.attenteId;
     }
   }
   const etape = st.fait ? 'fait' : attente ? 'code' : st.electeurId ? 'bulletin' : 'identification';
-  // Pièce déjà envoyée (après « Changer de choix ») : pas besoin de la joindre de nouveau
-  let pieceJointe = false, pieceApercu = false;
-  if (etape === 'bulletin' && !bureau && st.pieceId) {
-    const p = await prisma.electionPiece.findFirst({ where: { id: st.pieceId, scrutinId: s.id }, select: { createdAt: true } }).catch(() => null);
-    pieceJointe = !!p;
-    pieceApercu = !!p && maintenant - p.createdAt < APERCU_PIECE; // appareil partagé : pas l'image d'un parcours ancien
-    if (!pieceJointe) delete st.pieceId;
-  }
   res.render('election', {
     title: `${s.titre} — EduWeb`,
     bodyClass: 'page-election',
     s, ph, candidats, part, resultats: res_, superAdmin,
-    etape, st, attente, bureau, pieceJointe, proposerNul: !!st.proposerNul, pieceApercu,
+    etape, st, attente, bureau, proposerNul: !!st.proposerNul,
     brouillon: (!bureau && st.brouillon) || {},
     candidatChoisi: !attente || !st.choix ? null
       : st.choix === el.NUL ? { id: el.NUL, nom: 'Bulletin nul (aucun candidat)', nul: true }
         : candidats.find((c) => c.id === st.choix) || null,
-    formatGmt: el.formatGmt, formatPiece: el.formatPiece, plageGmt: el.plageGmt,
+    formatGmt: el.formatGmt, plageGmt: el.plageGmt,
     minutesCode: el.DUREE_CODE / 60000,
   });
 });
@@ -181,20 +162,12 @@ router.post('/aidus/identifier', async (req, res) => {
     nom: (req.body.nom || '').trim().slice(0, 80), prenom: (req.body.prenom || '').trim().slice(0, 120),
     anneeEntree: req.body.anneeEntree, anneeDiplome: req.body.anneeDiplome,
   };
-  const typePiece = req.body.typePiece === 'passeport' ? 'passeport' : req.body.typePiece === 'cni' ? 'cni' : '';
-  // Gardé pour pré-remplir le formulaire en cas d'erreur (pas le numéro de pièce) ;
+  // Gardé pour pré-remplir le formulaire en cas d'erreur ;
   // jamais sur le terminal du bureau de vote (l'électeur suivant le verrait)
-  if (!bureau) st.saisie = { nom: saisie.nom, prenom: saisie.prenom, anneeEntree: String(saisie.anneeEntree || '').slice(0, 4), anneeDiplome: String(saisie.anneeDiplome || '').slice(0, 4), typePiece };
+  if (!bureau) st.saisie = { nom: saisie.nom, prenom: saisie.prenom, anneeEntree: String(saisie.anneeEntree || '').slice(0, 4), anneeDiplome: String(saisie.anneeDiplome || '').slice(0, 4) };
   if (!saisie.nom || !saisie.prenom || !el.annee(saisie.anneeEntree) || !el.annee(saisie.anneeDiplome)) {
     return go(res, RETOUR, 'error', 'Renseignez votre nom, vos prénoms, votre année d’entrée et votre année d’obtention du diplôme.');
   }
-  if (!typePiece) return go(res, RETOUR, 'error', 'Choisissez votre pièce d’identité : CNI ou passeport.');
-  if (!el.pieceValide(typePiece, req.body.numeroPiece)) {
-    return go(res, RETOUR, 'error', typePiece === 'cni'
-      ? 'Le numéro de CNI doit être au format CIxxxxxxxxx (nouvelle CNI : CI suivi de 9 chiffres) ou C xxxx xxxx xx (ancienne CNI de 2010 : C suivi de 10 chiffres).'
-      : 'Le numéro de passeport doit être au format ivoirien : 2 chiffres, 2 lettres puis 5 chiffres (ex. 20AB12345).');
-  }
-  const cni = el.clePiece(typePiece, req.body.numeroPiece);
 
   const electeurs = await prisma.electeur.findMany({
     where: { scrutinId: s.id },
@@ -206,25 +179,23 @@ router.post('/aidus/identifier', async (req, res) => {
     if (!bureau) noter('id:' + ip);
     return go(res, RETOUR, 'error', 'Ces informations ne correspondent à aucun électeur de la liste électorale. Vérifiez l’orthographe de votre nom et de vos prénoms, et vos années (entrée à l’Université Senghor et obtention du diplôme).');
   }
-  const [dejaVote, cniUtilisee] = await Promise.all([
-    prisma.emargement.findUnique({ where: { scrutinId_electeurId: { scrutinId: s.id, electeurId: e.id } } }),
-    prisma.emargement.findUnique({ where: { scrutinId_cni: { scrutinId: s.id, cni } } }),
-  ]);
+  const dejaVote = await prisma.emargement.findUnique({ where: { scrutinId_electeurId: { scrutinId: s.id, electeurId: e.id } } });
   if (dejaVote) return go(res, RETOUR, 'error', `Cet électeur a déjà voté (${el.formatGmt(dejaVote.voteLe)}). Un électeur ne vote qu’une fois.`);
-  if (cniUtilisee) return go(res, RETOUR, 'error', 'Cette pièce d’identité a déjà servi à voter. Une pièce ne permet qu’un seul vote.');
-
+  // En ligne, le code n'est envoyé qu'à une adresse de la liste électorale
   const emails = el.emailsListe(e);
+  if (!bureau && !emails.length) return go(res, RETOUR, 'error', sansEmail(el.phase(s, maintenant)));
+
   remettreAZero(req, {
-    electeurId: e.id, cni,
+    electeurId: e.id,
     nomAffiche: [e.civilite, e.prenom, e.nom].filter(Boolean).join(' '),
     emailsMasques: emails.map(el.masquerEmail), aEmailListe: emails.length > 0,
   });
   return res.redirect(RETOUR);
 });
 
-// 2. Bulletin : choix du candidat, pièce d'identité jointe (en ligne) ; envoi du code de confirmation.
+// 2. Bulletin : choix du candidat ; envoi du code de confirmation à l'adresse de la liste électorale.
 // Le choix reste dans la session de l'électeur jusqu'à la confirmation (jamais en base avec son identité).
-router.post('/aidus/voter', pieceMiddleware, async (req, res) => {
+router.post('/aidus/voter', async (req, res) => {
   const maintenant = new Date();
   const s = await el.charger(prisma, maintenant).catch(() => null);
   if (!s || !el.voteOuvert(el.phase(s, maintenant))) return go(res, PAGE, 'error', 'Le vote n’est pas ouvert en ce moment.');
@@ -251,55 +222,27 @@ router.post('/aidus/voter', pieceMiddleware, async (req, res) => {
   const electeur = await prisma.electeur.findUnique({ where: { id: st.electeurId } });
   if (!electeur) { remettreAZero(req); return go(res, RETOUR, 'error', 'Électeur introuvable : identifiez-vous de nouveau.'); }
 
-  const [dejaVote, cniUtilisee] = await Promise.all([
-    prisma.emargement.findUnique({ where: { scrutinId_electeurId: { scrutinId: s.id, electeurId: electeur.id } } }),
-    prisma.emargement.findUnique({ where: { scrutinId_cni: { scrutinId: s.id, cni: st.cni } } }),
-  ]);
-  if (dejaVote || cniUtilisee) { remettreAZero(req); return go(res, RETOUR, 'error', 'Un vote a déjà été enregistré pour cet électeur ou cette pièce d’identité.'); }
+  const dejaVote = await prisma.emargement.findUnique({ where: { scrutinId_electeurId: { scrutinId: s.id, electeurId: electeur.id } } });
+  if (dejaVote) { remettreAZero(req); return go(res, RETOUR, 'error', 'Un vote a déjà été enregistré pour cet électeur.'); }
 
-  // Pièce d'identité (en ligne) : réduite (lisible, légère) puis gardée en base, jamais publique.
-  // Traitée avant les contrôles suivants : une erreur (adresse e-mail…) n'oblige pas à reprendre la photo.
-  let pieceId = null;
-  let pieceRemplacee = null;
-  if (!bureau) {
-    if (req._pieceErreur) return go(res, RETOUR, 'error', req._pieceErreur);
-    if (req.file) {
-      let image;
-      // Horodatage incrusté sous la photo : heure de RÉCEPTION (serveur, fiable), heure de prise
-      // relevée sur l'appareil puis recalée sur l'horloge du serveur (décalage mesuré à l'envoi),
-      // et référence de la pièce
-      const idPiece = crypto.randomUUID();
-      const { prisLe, decalage } = horodatages.priseRecalee(req.body.prisLe, req.body.envoyeLe, maintenant);
-      const source = ['camera', 'appareil'].includes(req.body.sourcePhoto) ? req.body.sourcePhoto : null;
-      try { image = await el.optimiserPiece(req.file.buffer, { recuLe: maintenant, prisLe, source, decalage, reference: idPiece.slice(0, 8).toUpperCase() }); } catch (e) {
-        if (e.code !== 'PIECE') console.error('[elections] pièce :', e.message);
-        return go(res, RETOUR, 'error', e.code === 'PIECE' ? e.message : 'L’image n’a pas pu être traitée : réessayez avec une photo JPG ou PNG.');
-      }
-      const piece = await prisma.electionPiece.create({ data: { id: idPiece, scrutinId: s.id, mime: image.mime, taille: image.taille, largeur: image.largeur, hauteur: image.hauteur, data: image.buffer, prisLe, source, createdAt: maintenant } });
-      pieceRemplacee = st.pieceId; // supprimée plus bas, une fois les votes en attente annulés
-      st.pieceId = piece.id;
-    } else if (!st.pieceId || !(await prisma.electionPiece.findFirst({ where: { id: st.pieceId, scrutinId: s.id }, select: { id: true } }))) {
-      delete st.pieceId;
-      return go(res, RETOUR, 'error', 'Joignez la photo de votre pièce d’identité (celle dont vous avez saisi le numéro) : touchez « Photographier ma pièce ».');
-    }
-    pieceId = st.pieceId;
-  }
-
+  // En ligne : adresse obligatoire, et seulement une adresse de la liste électorale.
+  // Au bureau de vote : adresse facultative, mais jamais une autre que celles de l'électeur sur la liste
+  // (sinon elle pourrait « consommer » l'adresse d'un autre électeur et lui fermer le vote en ligne)
   const emails = el.emailsListe(electeur);
+  if (!bureau && !emails.length) { remettreAZero(req); return go(res, RETOUR, 'error', sansEmail(el.phase(s, maintenant))); }
   if (!bureau || adresse) {
     if (!el.EMAIL_RE.test(adresse)) return go(res, RETOUR, 'error', 'Indiquez une adresse e-mail valide : le code de confirmation y sera envoyé.');
-    if (emails.length && !emails.includes(adresse)) return go(res, RETOUR, 'error', 'Utilisez l’adresse e-mail qui figure pour vous sur la liste électorale.');
+    if (!emails.includes(adresse)) {
+      return go(res, RETOUR, 'error', bureau
+        ? 'Au bureau de vote, l’adresse e-mail est facultative : laissez le champ vide, ou indiquez une adresse inscrite pour vous sur la liste électorale.'
+        : 'Utilisez l’adresse e-mail qui figure pour vous sur la liste électorale.');
+    }
     const emailUtilise = await prisma.emargement.findUnique({ where: { scrutinId_email: { scrutinId: s.id, email: adresse } } });
     if (emailUtilise) return go(res, RETOUR, 'error', 'Cette adresse e-mail a déjà servi à confirmer un vote. Une adresse ne confirme qu’un seul vote.');
   }
   await el.purgerAttentes(prisma, s.id, maintenant).catch(() => {});
-  const precedents = await prisma.voteEnAttente.findMany({ where: { scrutinId: s.id, electeurId: electeur.id }, select: { id: true, pieceId: true } });
-  for (const p of precedents) await el.annulerAttente(prisma, p, { garderPiece: p.pieceId === pieceId });
-  // Ancienne pièce remplacée : supprimée seulement si plus aucun vote ne la référence
-  if (pieceRemplacee && pieceRemplacee !== pieceId) {
-    const liee = await prisma.voteEnAttente.count({ where: { pieceId: pieceRemplacee } }) + await prisma.emargement.count({ where: { pieceId: pieceRemplacee } });
-    if (!liee) await el.supprimerPieces(prisma, [pieceRemplacee]).catch(() => {});
-  }
+  const precedents = await prisma.voteEnAttente.findMany({ where: { scrutinId: s.id, electeurId: electeur.id }, select: { id: true } });
+  for (const p of precedents) await el.annulerAttente(prisma, p);
 
   // Plafond d'envois de code par électeur (anti-abus, partagé entre instances)
   if (!bureau && !(await el.reserverEnvoi(prisma, electeur.id))) {
@@ -309,16 +252,16 @@ router.post('/aidus/voter', pieceMiddleware, async (req, res) => {
   const code = bureau ? null : el.genererCode();
   const attente = await prisma.voteEnAttente.create({
     data: {
-      id, scrutinId: s.id, electeurId: electeur.id, candidatId: '', cni: st.cni,
+      id, scrutinId: s.id, electeurId: electeur.id, candidatId: '',
       email: adresse || null, codeHash: code ? el.hacherCode(id, code) : null,
-      mode: bureau ? 'presentiel' : 'en_ligne', ip: req.ip || null, terminal: st.terminal, pieceId,
+      mode: bureau ? 'presentiel' : 'en_ligne', ip: req.ip || null, terminal: st.terminal,
       expireAt: new Date(maintenant.getTime() + el.DUREE_CODE),
     },
   });
   if (code) {
     const envoye = await email.sendCodeVote(adresse, { code, titre: s.titre, minutes: el.DUREE_CODE / 60000 }).catch(() => false);
     if (!envoye) {
-      await el.annulerAttente(prisma, attente, { garderPiece: true }).catch(() => {});
+      await el.annulerAttente(prisma, attente).catch(() => {});
       return go(res, RETOUR, 'error', 'Le code n’a pas pu être envoyé à cette adresse. Vérifiez-la, puis réessayez.');
     }
   }
@@ -342,7 +285,7 @@ router.post('/aidus/confirmer', async (req, res) => {
     delete st.attenteId;
     return go(res, RETOUR, 'error', 'Aucun vote en attente sur cet appareil : recommencez.');
   }
-  const annuler = async () => { await el.annulerAttente(prisma, attente, { garderPiece: true }).catch(() => {}); delete st.attenteId; delete st.choix; };
+  const annuler = async () => { await el.annulerAttente(prisma, attente).catch(() => {}); delete st.attenteId; delete st.choix; };
   if (attente.expireAt < maintenant) {
     await annuler();
     return go(res, RETOUR, 'error', 'Le code a expiré : validez de nouveau votre choix pour recevoir un nouveau code.');
@@ -370,7 +313,7 @@ router.post('/aidus/confirmer', async (req, res) => {
     remettreAZero(req);
     if (e.code === 'P2002' || e.code === 'ATTENTE') {
       await el.annulerAttente(prisma, attente).catch(() => {});
-      return go(res, RETOUR, 'error', 'Un vote a déjà été enregistré pour cet électeur, cette pièce d’identité ou cette adresse e-mail.');
+      return go(res, RETOUR, 'error', 'Un vote a déjà été enregistré pour cet électeur ou cette adresse e-mail.');
     }
     console.error('[elections] enregistrement :', e.message);
     return go(res, RETOUR, 'error', 'Le vote n’a pas pu être enregistré. Réessayez dans un instant.');
@@ -388,7 +331,7 @@ router.post('/aidus/renvoyer', async (req, res) => {
   const st = synchroniser(req, s);
   const attente = st.attenteId ? await prisma.voteEnAttente.findUnique({ where: { id: st.attenteId } }).catch(() => null) : null;
   if (!attente || attente.terminal !== st.terminal || attente.mode !== 'en_ligne' || !attente.email) return go(res, RETOUR, 'error', 'Aucun code à renvoyer : recommencez.');
-  if (attente.envois >= el.ENVOIS_MAX) return go(res, RETOUR, 'error', 'Le code a déjà été envoyé trois fois. Vérifiez vos courriers indésirables, ou recommencez avec une autre adresse.');
+  if (attente.envois >= el.ENVOIS_MAX) return go(res, RETOUR, 'error', 'Le code a déjà été envoyé trois fois. Vérifiez vos courriers indésirables, ou recommencez.');
   const ip = req.ip || 'inconnue';
   if (limiteAtteinte('voter:' + ip, 12)) return go(res, RETOUR, 'error', 'Trop de tentatives depuis cette connexion. Patientez un quart d’heure, puis réessayez.');
   noter('voter:' + ip);
@@ -402,37 +345,24 @@ router.post('/aidus/renvoyer', async (req, res) => {
   return go(res, RETOUR, envoye ? 'success' : 'error', envoye ? 'Un nouveau code vient d’être envoyé.' : 'Le code n’a pas pu être renvoyé. Réessayez dans un instant.');
 });
 
-// Aperçu de SA pièce d'identité déjà envoyée (session de l'électeur identifié, pièce récente)
-router.get('/aidus/piece', async (req, res) => {
-  const st = etat(req);
-  const p = st.pieceId && st.electeurId && !st.fait
-    ? await prisma.electionPiece.findFirst({ where: { id: st.pieceId, scrutinId: el.SCRUTIN, createdAt: { gt: new Date(Date.now() - APERCU_PIECE) } } }).catch(() => null)
-    : null;
-  if (!p) return res.status(404).type('text').send('Aucune pièce jointe.');
-  res.set({ 'Content-Type': p.mime, 'X-Content-Type-Options': 'nosniff' });
-  return res.send(Buffer.from(p.data));
-});
-
-// Changer de choix : retour au bulletin ; identité et pièce d'identité déjà envoyée gardées
+// Changer de choix : retour au bulletin ; identité gardée
 router.post('/aidus/changer', async (req, res) => {
   const st = etat(req);
   if (st.attenteId) {
     const attente = await prisma.voteEnAttente.findUnique({ where: { id: st.attenteId } }).catch(() => null);
-    if (attente && attente.terminal === st.terminal) await el.annulerAttente(prisma, attente, { garderPiece: true }).catch(() => {});
+    if (attente && attente.terminal === st.terminal) await el.annulerAttente(prisma, attente).catch(() => {});
   }
   delete st.attenteId;
   delete st.choix;
   return res.redirect(RETOUR);
 });
 
-// Recommencer (ou « Nouveau vote » après « A voté ! ») : parcours effacé, pièce comprise
+// Recommencer (ou « Nouveau vote » après « A voté ! ») : parcours effacé
 router.post('/aidus/annuler', async (req, res) => {
   const st = etat(req);
   if (st.attenteId) {
     const attente = await prisma.voteEnAttente.findUnique({ where: { id: st.attenteId } }).catch(() => null);
     if (attente && attente.terminal === st.terminal) await el.annulerAttente(prisma, attente).catch(() => {});
-  } else if (st.pieceId && !st.fait) {
-    await el.supprimerPieces(prisma, [st.pieceId]).catch(() => {});
   }
   remettreAZero(req);
   return res.redirect(RETOUR);
@@ -441,14 +371,7 @@ router.post('/aidus/annuler', async (req, res) => {
 // ─── Espace des observateurs : liste d'émargement (super admin, bureau de vote) et journal
 // des opérations (super admin, bureau de vote, candidats et représentants) ───
 
-// Horodatage des pièces (réception par le site, prise sur l'appareil, écart) : { idPièce: info }
-async function horodatagesDes(ids) {
-  const liste = ids.filter(Boolean);
-  if (!liste.length) return {};
-  const pieces = await prisma.electionPiece.findMany({ where: { id: { in: liste } }, select: { id: true, createdAt: true, prisLe: true, source: true } });
-  return Object.fromEntries(pieces.map((p) => [p.id, horodatages.infoHorodatage(p, el.formatGmt)]));
-}
-const vueCommune = (s, titre) => ({ title: `${titre} — ${s.titre}`, bodyClass: 'page-election', s, formatGmt: el.formatGmt, formatPiece: el.formatPiece, plageGmt: el.plageGmt });
+const vueCommune = (s, titre) => ({ title: `${titre} — ${s.titre}`, bodyClass: 'page-election', s, formatGmt: el.formatGmt, plageGmt: el.plageGmt });
 const pageRetour = (v) => (v === 'journal' ? JOURNAL : EMARGEMENT);
 
 router.get('/aidus/emargement', async (req, res) => {
@@ -462,12 +385,11 @@ router.get('/aidus/emargement', async (req, res) => {
   const [electeurs, part] = await Promise.all([
     prisma.electeur.findMany({
       where: { scrutinId: s.id }, orderBy: [{ nom: 'asc' }, { prenom: 'asc' }],
-      select: { id: true, civilite: true, nom: true, prenom: true, classe: true, emargements: { where: { scrutinId: s.id }, select: { voteLe: true, mode: true, cni: true, email: true, ip: true, pieceId: true } } },
+      select: { id: true, civilite: true, nom: true, prenom: true, classe: true, emargements: { where: { scrutinId: s.id }, select: { voteLe: true, mode: true, email: true, ip: true } } },
     }),
     el.participation(prisma, s.id),
   ]);
-  const horodatagesPieces = await horodatagesDes(electeurs.flatMap((e) => e.emargements.map((m) => m.pieceId)));
-  return res.render('election-emargement', { ...vueCommune(s, 'Liste d’émargement'), mode: 'liste', acces, electeurs: el.ordreEmargement(electeurs), part, horodatagesPieces, ph: el.phase(s), maintenant: new Date() });
+  return res.render('election-emargement', { ...vueCommune(s, 'Liste d’émargement'), mode: 'liste', acces, electeurs: el.ordreEmargement(electeurs), part, ph: el.phase(s), maintenant: new Date() });
 });
 
 // Journal des opérations : chaque action du super admin (et opération automatique), chaîne vérifiée
@@ -533,18 +455,6 @@ router.post('/aidus/emargement/deconnexion', (req, res) => {
   return go(res, pageRetour(req.body.page), 'success', 'Vous êtes déconnecté(e).');
 });
 
-// Pièce d'identité jointe à un vote : servie seulement au super admin et au bureau de vote
-// (consultation par le super admin inscrite au journal)
-router.get('/aidus/emargement/pieces/:id', async (req, res) => {
-  const acces = await accesEmargement(req);
-  if (!acces) return res.status(403).type('text').send('Accès réservé au Comité électoral.');
-  const p = await prisma.electionPiece.findFirst({ where: { id: String(req.params.id), scrutinId: el.SCRUTIN } }).catch(() => null);
-  if (!p) return res.status(404).type('text').send('Pièce introuvable.');
-  await journalSuperAdmin(req, acces, 'Consultation d’une pièce d’identité', null);
-  res.set({ 'Content-Type': p.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline; filename="piece-identite.jpg"' });
-  return res.send(Buffer.from(p.data));
-});
-
 // Export CSV de l'émargement (qui a voté) — jamais le choix ; export par le super admin journalisé
 router.get('/aidus/emargement.csv', async (req, res) => {
   const acces = await accesEmargement(req);
@@ -554,16 +464,13 @@ router.get('/aidus/emargement.csv', async (req, res) => {
     include: { electeur: { select: { civilite: true, nom: true, prenom: true, classe: true, campus: true } } },
   });
   await journalSuperAdmin(req, acces, 'Export de la liste d’émargement (CSV)', `${lignes.length} émargement(s)`);
-  const hor = await horodatagesDes(lignes.map((l) => l.pieceId));
   const cel = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-  const entete = ['Date (GMT)', 'Civilité', 'Nom', 'Prénom', 'Classe', 'Campus', 'Pièce d’identité', 'Mode', 'Pièce jointe',
-    'Photo reçue par le site (GMT)', 'Photo prise (heure de l’appareil)', 'Source de la photo', 'Écart prise → réception (s)', 'Horodatage à vérifier']
+  const entete = ['Date (GMT)', 'Civilité', 'Nom', 'Prénom', 'Classe', 'Campus', 'Mode']
     .concat(acces.superAdmin ? ['E-mail de confirmation', 'Adresse IP', 'Appareil'] : []);
   const texte = [entete.join(';')]
     .concat(lignes.map((l) => [
       new Date(l.voteLe).toISOString().replace('T', ' ').slice(0, 19), l.electeur.civilite, l.electeur.nom, l.electeur.prenom,
-      l.electeur.classe, l.electeur.campus, el.formatPiece(l.cni), l.mode === 'presentiel' ? 'présentiel' : 'en ligne', l.pieceId ? 'oui' : 'non',
-      ...(hor[l.pieceId] ? [hor[l.pieceId].recu, hor[l.pieceId].pris || '', hor[l.pieceId].source || '', hor[l.pieceId].ecartSecondes == null ? '' : hor[l.pieceId].ecartSecondes, hor[l.pieceId].alerte ? 'oui' : 'non'] : ['', '', '', '', '']),
+      l.electeur.classe, l.electeur.campus, l.mode === 'presentiel' ? 'présentiel' : 'en ligne',
     ].concat(acces.superAdmin ? [l.email, l.ip, l.terminal] : []).map(cel).join(';')))
     .join('\r\n');
   res.set('Content-Type', 'text/csv; charset=utf-8');

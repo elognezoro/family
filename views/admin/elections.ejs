@@ -1,6 +1,6 @@
 <%# Administration du scrutin (super admin) — routes/admin-elections.js.
-    Locals : s, ph, candidats, part, enAttente, derniers, membres (bureau), representants (candidats), pieces, resultats,
-    terminal, candidatsVerrouilles, votesReels, champGmt, formatGmt, formatPiece, plageGmt, masquerEmail %>
+    Locals : s, ph, candidats, part, enAttente, derniers, membres (bureau), representants (candidats), listeEmails, resultats,
+    terminal, candidatsVerrouilles, votesReels, champGmt, formatGmt, plageGmt, masquerEmail %>
 <% var LIB = { test: '🧪 Période de test', attente: '⏳ En attente de l’ouverture', ouvert: '✅ Vote ouvert', clos: '🔒 Vote clos' }; %>
 <section class="container space">
   <div class="space__head">
@@ -113,7 +113,7 @@
   <div class="panel">
     <h2 style="margin-top:0;">Terminal du bureau de vote (présentiel)</h2>
     <p>Sur l’appareil du bureau de vote, connecté en super admin, activez ce mode : les votes faits sur cet appareil sont enregistrés « au bureau »,
-      sans code par e-mail ni pièce jointe (l’identité est contrôlée par les membres du bureau). Déconnectez ensuite votre compte de cet appareil.
+      sans code par e-mail (l’identité est contrôlée sur place par les membres du bureau, sans rien enregistrer). Désactivez la saisie automatique des formulaires dans le navigateur de l’appareil, puis déconnectez votre compte.
       Après chaque vote, l’écran revient tout seul à l’électeur suivant ; il s’efface aussi après 3 minutes sans activité.</p>
     <p class="muted">Le mode cesse à la clôture du vote (même prolongée). Les terminaux activés pendant les tests sont révoqués automatiquement à la réinitialisation : réactivez le terminal le jour du vote.</p>
     <p><strong>Cet appareil : <%= terminal ? '✅ terminal du bureau de vote' : 'appareil ordinaire' %>.</strong> <%= s.terminalCle ? '' : '(Aucun terminal actif.)' %></p>
@@ -130,7 +130,7 @@
 
   <div class="panel" id="bureau">
     <h2 style="margin-top:0;">Membres du bureau de vote</h2>
-    <p>Les membres enregistrés ici consultent la <a href="/elections/aidus/emargement">liste d’émargement</a> à tout instant, avec les pièces d’identité jointes aux votes en ligne.
+    <p>Les membres enregistrés ici consultent la <a href="/elections/aidus/emargement">liste d’émargement</a> à tout instant.
       Ils reçoivent une invitation par e-mail, puis se connectent avec un <strong>lien reçu par e-mail</strong> (valable 30 minutes, une seule fois ; session de 12 heures).
       Ils ne voient ni les résultats, ni les adresses e-mail et IP des votants.</p>
     <% if (membres.length) { %>
@@ -154,7 +154,7 @@
   <div class="panel" id="representants">
     <h2 style="margin-top:0;">Candidats et représentants (journal des opérations)</h2>
     <p>Les candidats, ou leurs représentants, enregistrés ici consultent le <a href="/elections/aidus/journal">journal des opérations</a> à tout instant :
-      toutes vos actions sur l’élection, chaînées et non modifiables, et le contrôle de l’urne. Ils n’ont accès ni à l’émargement ni aux pièces d’identité.
+      toutes vos actions sur l’élection, chaînées et non modifiables, et le contrôle de l’urne. Ils n’ont pas accès à l’émargement.
       Connexion par lien reçu par e-mail, comme le bureau de vote.</p>
     <% if (representants.length) { %>
       <div class="table-wrap"><table class="table">
@@ -179,18 +179,26 @@
     </form>
   </div>
 
-  <div class="panel" id="pieces">
-    <h2 style="margin-top:0;">Pièces d’identité jointes</h2>
-    <p style="margin-top:0;"><strong><%= pieces.nombre %></strong> pièce<%= pieces.nombre > 1 ? 's' : '' %> en base (<%= (pieces.taille / 1024 / 1024).toFixed(1).replace('.', ',') %> Mo), réduites automatiquement (1 600 px au plus).
-      Elles ne sont jamais publiques : seuls le super admin et les membres du bureau de vote les voient, depuis la liste d’émargement.</p>
-    <% if (ph === 'clos') { %>
-      <form method="POST" action="/admin/elections/effacer-pieces" class="admin-reinit">
-        <p style="margin-top:0;">Vérifications terminées ? Supprimez les pièces (l’émargement est conservé). Tapez <code>SUPPRIMER</code> pour confirmer.</p>
-        <input type="text" name="confirmation" placeholder="SUPPRIMER" autocomplete="off" required>
-        <button type="submit" class="btn btn--primary">Supprimer les pièces d’identité</button>
+  <div class="panel" id="emails">
+    <h2 style="margin-top:0;">Adresses e-mail de la liste électorale</h2>
+    <p style="margin-top:0;">Aucune pièce d’identité n’est demandée ni enregistrée. En ligne, le code de confirmation n’est envoyé <strong>qu’à une adresse
+      inscrite sur la liste électorale</strong> : un électeur sans adresse vote au bureau de vote, ou fait d’abord ajouter la sienne ici.</p>
+    <p><strong><%= listeEmails.avec %></strong> électeur<%= listeEmails.avec > 1 ? 's' : '' %> sur <%= listeEmails.avec + listeEmails.sans %> <%= listeEmails.avec > 1 ? 'ont' : 'a' %> une adresse sur la liste ;
+      <strong><%= listeEmails.sans %></strong> n’en <%= listeEmails.sans > 1 ? 'ont' : 'a' %> pas.</p>
+    <% if (ph === 'ouvert') { %>
+      <p class="muted" style="margin-bottom:0;">Le vote est en cours : la liste électorale ne change pas pendant le vote.</p>
+    <% } else if (ph !== 'clos' || !votesReels) { %>
+      <% if (ph === 'clos') { %><p class="muted" style="margin:0 0 8px;">Aucun vote n’a été émis : complétez la liste avant de fixer de nouvelles dates de vote.</p><% } %>
+      <form method="POST" action="/admin/elections/emails" class="admin-emails">
+        <label for="importEmails">Une ligne par électeur : <code>Nom ; Prénoms ; Année d’entrée ; Année du diplôme ; e-mail</code>
+          (séparateur « ; » ou tabulation, copie possible depuis un tableur ; plusieurs adresses séparées par des virgules).</label>
+        <textarea id="importEmails" name="import" rows="6" maxlength="200000" required placeholder="KOUASSI ; Ama Marie ; 2010 ; 2012 ; ama.kouassi@exemple.com"></textarea>
+        <p class="muted" style="margin:6px 0;">Les adresses sont ajoutées à celles déjà connues, jamais retirées. Une adresse déjà attribuée à un autre électeur est refusée.
+          L’import est inscrit au journal des opérations (noms des électeurs concernés, jamais leurs adresses). Impossible pendant le vote.</p>
+        <button type="submit" class="btn btn--primary btn--sm">Ajouter les adresses</button>
       </form>
     <% } else { %>
-      <p class="muted" style="margin-bottom:0;">Après la clôture, un bouton permettra de les supprimer une fois les vérifications terminées.</p>
+      <p class="muted" style="margin-bottom:0;">Le vote est clos : la liste électorale ne change plus.</p>
     <% } %>
   </div>
 
@@ -198,12 +206,11 @@
     <h2 style="margin-top:0;">Derniers émargements</h2>
     <% if (!derniers.length) { %><p class="muted" style="margin:0;">Aucun vote pour l’instant.</p><% } else { %>
       <div class="table-wrap"><table class="table">
-        <thead><tr><th>Date (GMT)</th><th>Électeur</th><th>Classe</th><th>Pièce</th><th>Mode</th><th>IP</th><th>Pièce jointe</th></tr></thead>
+        <thead><tr><th>Date (GMT)</th><th>Électeur</th><th>Classe</th><th>Mode</th><th>IP</th></tr></thead>
         <tbody>
           <% derniers.forEach(function (d) { %>
             <tr><td><%= new Date(d.voteLe).toISOString().replace('T', ' ').slice(0, 16) %></td><td><%= [d.electeur.civilite, d.electeur.prenom, d.electeur.nom].filter(Boolean).join(' ') %></td>
-              <td><%= d.electeur.classe %></td><td><%= formatPiece(d.cni) %></td><td><%= d.mode === 'presentiel' ? 'bureau' : 'en ligne' %></td><td><%= d.ip || '' %></td>
-              <td><% if (d.pieceId) { %><a href="/elections/aidus/emargement/pieces/<%= d.pieceId %>" target="_blank" rel="noopener">📎 Voir</a><% } else { %>—<% } %></td></tr>
+              <td><%= d.electeur.classe %></td><td><%= d.mode === 'presentiel' ? 'bureau' : 'en ligne' %></td><td><%= d.ip || '' %></td></tr>
           <% }) %>
         </tbody>
       </table></div>
