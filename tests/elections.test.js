@@ -472,6 +472,8 @@ test('administration : suffrages exprimés et taux de bulletins nuls en évidenc
   const closSansVote = await rendre({ ...base, ph: 'clos', votesReels: 0 });
   assert.ok(closSansVote.includes(IMPORT));
   assert.match(closSansVote, /Aucun vote n’a été émis/);
+  const un = await rendre({ ...base, listeEmails: { avec: 1, sans: 1 } });
+  assert.match(un, /<strong>1<\/strong> électeur sur 2 a une adresse sur la liste ;\s*<strong>1<\/strong> n’en a pas\./);
   const closAvecVotes = await rendre({ ...base, ph: 'clos', votesReels: 3 });
   assert.ok(!closAvecVotes.includes(IMPORT));
 });

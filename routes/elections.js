@@ -19,7 +19,12 @@ const RETOUR = PAGE + '#vote';
 const EMARGEMENT = PAGE + '/emargement';
 const JOURNAL = PAGE + '/journal';
 const COOKIE_BUREAU = 'eduweb_bureau_vote';
-const SANS_EMAIL = 'Aucune adresse e-mail n’est enregistrée pour vous sur la liste électorale : le vote en ligne n’est donc pas possible. Votez au bureau de vote, ou demandez au Comité électoral d’ajouter votre adresse à la liste.';
+// En ligne, sans adresse sur la liste électorale : pas de vote en ligne. Le Comité ne complète
+// la liste qu'en dehors du vote (jamais pendant) : le conseil dépend donc de la phase.
+const sansEmail = (ph) => 'Aucune adresse e-mail n’est enregistrée pour vous sur la liste électorale : le vote en ligne n’est donc pas possible. '
+  + (ph === 'ouvert'
+    ? 'Votez au bureau de vote (la liste électorale ne change pas pendant le vote).'
+    : 'Votez au bureau de vote, ou demandez au Comité électoral d’ajouter votre adresse avant l’ouverture du vote.');
 const CLES = [process.env.SESSION_SECRET || 'eduweb_dev_secret'];
 
 // Terminal du bureau de vote (présentiel) : cookie signé portant la clé du scrutin
@@ -178,7 +183,7 @@ router.post('/aidus/identifier', async (req, res) => {
   if (dejaVote) return go(res, RETOUR, 'error', `Cet électeur a déjà voté (${el.formatGmt(dejaVote.voteLe)}). Un électeur ne vote qu’une fois.`);
   // En ligne, le code n'est envoyé qu'à une adresse de la liste électorale
   const emails = el.emailsListe(e);
-  if (!bureau && !emails.length) return go(res, RETOUR, 'error', SANS_EMAIL);
+  if (!bureau && !emails.length) return go(res, RETOUR, 'error', sansEmail(el.phase(s, maintenant)));
 
   remettreAZero(req, {
     electeurId: e.id,
@@ -220,13 +225,18 @@ router.post('/aidus/voter', async (req, res) => {
   const dejaVote = await prisma.emargement.findUnique({ where: { scrutinId_electeurId: { scrutinId: s.id, electeurId: electeur.id } } });
   if (dejaVote) { remettreAZero(req); return go(res, RETOUR, 'error', 'Un vote a déjà été enregistré pour cet électeur.'); }
 
-  // En ligne : adresse obligatoire, et seulement une adresse de la liste électorale
-  // (au bureau de vote, l'adresse est facultative)
+  // En ligne : adresse obligatoire, et seulement une adresse de la liste électorale.
+  // Au bureau de vote : adresse facultative, mais jamais une autre que celles de l'électeur sur la liste
+  // (sinon elle pourrait « consommer » l'adresse d'un autre électeur et lui fermer le vote en ligne)
   const emails = el.emailsListe(electeur);
-  if (!bureau && !emails.length) { remettreAZero(req); return go(res, RETOUR, 'error', SANS_EMAIL); }
+  if (!bureau && !emails.length) { remettreAZero(req); return go(res, RETOUR, 'error', sansEmail(el.phase(s, maintenant))); }
   if (!bureau || adresse) {
     if (!el.EMAIL_RE.test(adresse)) return go(res, RETOUR, 'error', 'Indiquez une adresse e-mail valide : le code de confirmation y sera envoyé.');
-    if (emails.length && !emails.includes(adresse)) return go(res, RETOUR, 'error', 'Utilisez l’adresse e-mail qui figure pour vous sur la liste électorale.');
+    if (!emails.includes(adresse)) {
+      return go(res, RETOUR, 'error', bureau
+        ? 'Au bureau de vote, l’adresse e-mail est facultative : laissez le champ vide, ou indiquez une adresse inscrite pour vous sur la liste électorale.'
+        : 'Utilisez l’adresse e-mail qui figure pour vous sur la liste électorale.');
+    }
     const emailUtilise = await prisma.emargement.findUnique({ where: { scrutinId_email: { scrutinId: s.id, email: adresse } } });
     if (emailUtilise) return go(res, RETOUR, 'error', 'Cette adresse e-mail a déjà servi à confirmer un vote. Une adresse ne confirme qu’un seul vote.');
   }
@@ -321,7 +331,7 @@ router.post('/aidus/renvoyer', async (req, res) => {
   const st = synchroniser(req, s);
   const attente = st.attenteId ? await prisma.voteEnAttente.findUnique({ where: { id: st.attenteId } }).catch(() => null) : null;
   if (!attente || attente.terminal !== st.terminal || attente.mode !== 'en_ligne' || !attente.email) return go(res, RETOUR, 'error', 'Aucun code à renvoyer : recommencez.');
-  if (attente.envois >= el.ENVOIS_MAX) return go(res, RETOUR, 'error', 'Le code a déjà été envoyé trois fois. Vérifiez vos courriers indésirables, ou recommencez avec une autre adresse.');
+  if (attente.envois >= el.ENVOIS_MAX) return go(res, RETOUR, 'error', 'Le code a déjà été envoyé trois fois. Vérifiez vos courriers indésirables, ou recommencez.');
   const ip = req.ip || 'inconnue';
   if (limiteAtteinte('voter:' + ip, 12)) return go(res, RETOUR, 'error', 'Trop de tentatives depuis cette connexion. Patientez un quart d’heure, puis réessayez.');
   noter('voter:' + ip);

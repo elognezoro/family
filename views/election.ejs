@@ -96,7 +96,7 @@
           </div>
           <% if (!bureau) { %>
             <p class="muted election-aide">Pour voter en ligne, une <strong>adresse e-mail doit figurer pour vous sur la liste électorale</strong> : le code de confirmation y sera envoyé.
-              Sinon, votez au bureau de vote ou demandez au Comité électoral d’ajouter votre adresse. Aucune pièce d’identité n’est demandée.</p>
+              Sinon, votez au bureau de vote<%= ph === 'ouvert' ? ' (la liste électorale ne change pas pendant le vote)' : ', ou demandez au Comité électoral d’ajouter votre adresse avant l’ouverture du vote' %>. Aucune pièce d’identité n’est demandée.</p>
           <% } %>
           <button type="submit" class="btn btn--primary">Continuer →</button>
         </form>
@@ -112,7 +112,7 @@
             <span>Je n’ai coché aucune case : je confirme mon <strong>bulletin nul</strong> (aucun candidat).</span>
           </label>
           <%# Terminal du bureau de vote : pas de saisie automatique (l'électeur suivant verrait les adresses des précédents) %>
-          <label class="election-email"><%= bureau ? 'Adresse e-mail (facultative au bureau de vote)' : 'Adresse e-mail *' %>
+          <label class="election-email"><%= bureau ? 'Adresse e-mail (facultative au bureau de vote ; seulement une adresse de la liste électorale)' : 'Adresse e-mail *' %>
             <input type="email" name="email" maxlength="120" autocomplete="<%= bureau ? 'off' : 'email' %>" <%= bureau ? '' : 'required' %> placeholder="vous@exemple.com" value="<%= brouillon.email || '' %>">
           </label>
           <% if (st.aEmailListe) { %>
@@ -158,7 +158,7 @@
       <li><strong>Choix du candidat.</strong> Vous cochez la case de votre candidat parmi les <%= candidats.length %>, présentés comme sur l’affiche officielle.
         Si vous ne cochez aucune case (et le confirmez), votre bulletin est <strong>nul</strong> : il compte dans la participation, pour aucun candidat.</li>
       <li><strong>Confirmation par e-mail.</strong> Un code à 6 chiffres est envoyé à <strong>votre adresse e-mail de la liste électorale</strong> — et seulement à elle.
-        Il se saisit <strong>sur l’appareil où le vote a commencé</strong>. Sans adresse sur la liste, on vote au bureau de vote, ou l’on demande d’abord au Comité électoral d’ajouter son adresse.</li>
+        Il se saisit <strong>sur l’appareil où le vote a commencé</strong>. Sans adresse sur la liste, on vote au bureau de vote, ou l’on demande au Comité électoral d’ajouter son adresse <strong>avant l’ouverture du vote</strong> (la liste ne change pas pendant le vote).</li>
       <li><strong>Vote enregistré.</strong> Votre nom est inscrit sur la liste d’émargement (qui a voté, quand, depuis quel appareil et quelle adresse IP).
         Votre bulletin est rangé à part, <strong>sans votre nom ni l’heure</strong> : le vote reste secret.</li>
     </ol>

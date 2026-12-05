@@ -63,16 +63,18 @@ async function etat(db) {
     await sql(`ALTER TABLE "VoteEnAttente" DROP CONSTRAINT IF EXISTS "VoteEnAttente_sans_piece"`);
     await sql(`ALTER TABLE "VoteEnAttente" ADD CONSTRAINT "VoteEnAttente_sans_piece" CHECK ("cni" IS NULL)`);
     await sql(`DROP TABLE IF EXISTS "ElectionPiece"`);
+    // Contrôle de l'état final DANS la transaction : en cas d'écart, tout est annulé (ROLLBACK)
+    const fin = await etat(tx);
+    if (fin.tablePiece || fin.colonnes.some((c) => /pieceId|obligatoire/.test(c)) || fin.index.length || fin.contraintes.length !== 2) {
+      throw new Error('état final inattendu : migration annulée, rien n’a été modifié');
+    }
+    if (fin.emargements !== e.emargements || fin.attentes !== e.attentes) throw new Error('émargements ou votes en attente modifiés : migration annulée');
   }, { timeout: 30000, maxWait: 10000 });
 
+  // Migration validée : simple relevé (la plateforme reste en ligne, ces nombres peuvent bouger)
   const apres = await etat(prisma);
   console.log('ÉTAT APRÈS :', JSON.stringify(apres, null, 2));
-  if (apres.tablePiece || apres.colonnes.some((c) => /pieceId|obligatoire/.test(c)) || apres.index.length || apres.contraintes.length !== 2) {
-    throw new Error('état final inattendu');
-  }
-  if (apres.emargements !== avant.emargements) throw new Error('le nombre d’émargements a changé');
-  const u = await prisma.user.count();
-  if (u !== utilisateurs) throw new Error('le nombre d’utilisateurs a changé');
-  console.log(`OK : élection sans pièce d'identité (${apres.emargements} émargement(s) intact(s), ${u} utilisateurs).`);
+  console.log('Utilisateurs AVANT :', utilisateurs, '— APRÈS :', await prisma.user.count());
+  console.log(`OK : élection sans pièce d'identité (${apres.emargements} émargement(s) intact(s)).`);
   await prisma.$disconnect();
 })().catch(async (e) => { console.error('ÉCHEC :', e.message); await prisma.$disconnect(); process.exit(1); });
