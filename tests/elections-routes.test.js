@@ -214,3 +214,35 @@ test('Comité électoral : import des adresses hors du vote, journalisé sans le
   assert.deepEqual(clos, { type: 'error', message: 'Le vote est clos : la liste électorale ne change plus.' });
   assert.equal(journal.length, 1);
 });
+
+test('identification : « déjà voté » sans date ni heure', async () => {
+  emargements.push({ electeurId: 'e1', email: 'mathieu.assa@exemple.ci', voteLe: new Date('2026-10-29T09:42:00Z') });
+  const r = await identifier('Assa', 'Mathieu', '1990', '1992');
+  assert.deepEqual(r, { type: 'error', message: 'Cet électeur a déjà voté. Un électeur ne vote qu’une fois.' });
+  assert.doesNotMatch(r.message, /2026|09|GMT/, 'aucune indication sur le moment du vote d’un tiers');
+});
+
+// En dernier : le plafond par connexion reste atteint pour la suite du fichier
+test('identification : consultations réussies plafonnées par connexion (pas au bureau de vote)', async () => {
+  let refus = null, n = 0;
+  for (; n < 40 && !refus; n++) {
+    session = {};
+    const r = await identifier('Kouamé', 'Aya', '2015', '2017');
+    if (/Trop de tentatives/.test(r.message)) refus = n;
+  }
+  assert.ok(refus !== null && refus <= 30, `plafond atteint (après ${refus} identifications réussies)`);
+  // Le terminal du bureau de vote (connexion partagée par tous les électeurs du bureau) n'est pas plafonné
+  terminal = true; session = {};
+  const bureau = await identifier('Kouamé', 'Aya', '2015', '2017');
+  assert.equal(bureau.type, null);
+  assert.equal(session.election.electeurId, 'e2');
+});
+
+test('journal des opérations : empreintes affichées sur 16 caractères (relevé des observateurs)', async () => {
+  const ejs = require('ejs');
+  const path = require('path');
+  const src = require('fs').readFileSync(path.join(__dirname, '..', 'views', 'election-journal.ejs'), 'utf8');
+  assert.match(src, /e\.empreinte\.slice\(0, 16\)/);
+  assert.match(src, /verification\.derniere\.slice\(0, 16\)/);
+  assert.ok(ejs);
+});

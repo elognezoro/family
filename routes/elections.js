@@ -157,7 +157,9 @@ router.post('/aidus/identifier', async (req, res) => {
   // Terminal du bureau de vote (appareil authentifié, surveillé) : pas de plafond par adresse IP,
   // tous les électeurs du bureau partageant la même connexion
   const bureau = estTerminalBureau(req, res, s);
-  if (!bureau && limiteAtteinte('id:' + ip, 8)) return go(res, RETOUR, 'error', 'Trop de tentatives d’identification. Patientez un quart d’heure, puis réessayez.');
+  // Plafonds par connexion : 8 identifications ratées, et 30 réussies (sans pièce d'identité, une
+  // identification réussie révèle si l'électeur a voté et ses adresses masquées : pas de consultation en série)
+  if (!bureau && (limiteAtteinte('id:' + ip, 8) || limiteAtteinte('idok:' + ip, 30))) return go(res, RETOUR, 'error', 'Trop de tentatives d’identification. Patientez un quart d’heure, puis réessayez.');
   const saisie = {
     nom: (req.body.nom || '').trim().slice(0, 80), prenom: (req.body.prenom || '').trim().slice(0, 120),
     anneeEntree: req.body.anneeEntree, anneeDiplome: req.body.anneeDiplome,
@@ -179,8 +181,10 @@ router.post('/aidus/identifier', async (req, res) => {
     if (!bureau) noter('id:' + ip);
     return go(res, RETOUR, 'error', 'Ces informations ne correspondent à aucun électeur de la liste électorale. Vérifiez l’orthographe de votre nom et de vos prénoms, et vos années (entrée à l’Université Senghor et obtention du diplôme).');
   }
+  if (!bureau) noter('idok:' + ip);
+  // Ni date ni heure : la page de vote ne doit pas renseigner sur le moment du vote d'un tiers
   const dejaVote = await prisma.emargement.findUnique({ where: { scrutinId_electeurId: { scrutinId: s.id, electeurId: e.id } } });
-  if (dejaVote) return go(res, RETOUR, 'error', `Cet électeur a déjà voté (${el.formatGmt(dejaVote.voteLe)}). Un électeur ne vote qu’une fois.`);
+  if (dejaVote) return go(res, RETOUR, 'error', 'Cet électeur a déjà voté. Un électeur ne vote qu’une fois.');
   // En ligne, le code n'est envoyé qu'à une adresse de la liste électorale
   const emails = el.emailsListe(e);
   if (!bureau && !emails.length) return go(res, RETOUR, 'error', sansEmail(el.phase(s, maintenant)));
