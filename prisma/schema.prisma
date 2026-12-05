@@ -962,16 +962,14 @@ model Emargement {
   scrutinId  String
   electeur   Electeur @relation(fields: [electeurId], references: [id], onDelete: Cascade)
   electeurId String
-  cni        String // numéro de CNI saisi (normalisé)
-  email      String? // adresse qui a reçu le code de confirmation
+  cni        String? // toujours NULL : aucune pièce d'identité n'est enregistrée (contrainte CHECK en base)
+  email      String? // adresse de la liste électorale qui a reçu le code de confirmation
   mode       String // en_ligne | presentiel
   ip         String?
   terminal   String? // identifiant de l'appareil (navigateur)
-  pieceId    String? // scan ou photo de la pièce (ElectionPiece), vote en ligne
   voteLe     DateTime @default(now())
 
   @@unique([scrutinId, electeurId])
-  @@unique([scrutinId, cni])
   @@unique([scrutinId, email])
   @@index([scrutinId, voteLe])
 }
@@ -989,7 +987,7 @@ model VoteEnAttente {
   scrutinId  String
   electeurId String
   candidatId String
-  cni        String
+  cni        String? // toujours NULL : aucune pièce d'identité n'est enregistrée (contrainte CHECK en base)
   email      String?
   codeHash   String?
   essais     Int      @default(0)
@@ -997,28 +995,10 @@ model VoteEnAttente {
   mode       String
   ip         String?
   terminal   String?
-  pieceId    String?
   expireAt   DateTime
   createdAt  DateTime @default(now())
 
   @@index([scrutinId, electeurId])
-}
-
-// Pièce d'identité (scan ou photo de la CNI / du passeport) jointe à un vote en ligne.
-// Gardée en base, jamais servie publiquement : vue par le Comité électoral (super admin).
-model ElectionPiece {
-  id        String   @id @default(uuid())
-  scrutinId String
-  mime      String // image/jpeg | application/pdf
-  taille    Int
-  largeur   Int?
-  hauteur   Int?
-  data      Bytes
-  prisLe    DateTime? // heure de prise relevée sur l'appareil (indicative)
-  source    String? // camera (caméra du site) | appareil (appareil photo du téléphone)
-  createdAt DateTime @default(now()) // réception par le serveur (fiable, incrustée dans l'image)
-
-  @@index([scrutinId])
 }
 
 // Membre du bureau de vote : enregistré par le super admin (e-mail) ; se connecte par

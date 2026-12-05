@@ -6,13 +6,14 @@
 //   votes de test sont effacés, une seule fois (verrou en base) ; le super admin
 //   peut la déclencher plus tôt.
 // - Identité : l'électeur doit figurer dans la liste électorale (nom, prénom,
-//   année d'entrée et année du diplôme, contrôlés) ; il choisit sa pièce d'identité
-//   (CNI ou passeport ivoirien, format contrôlé ; une pièce = un vote) et confirme
-//   son vote avec un code à 6 chiffres reçu par
-//   e-mail, sur le même appareil (une adresse e-mail = un vote). En ligne, il joint
-//   la photo de sa pièce, prise directement (réduite, gardée en base, vue par le Comité
-//   électoral seulement). Sur le terminal du bureau de vote (présentiel), le
-//   contrôle d'identité est fait par le bureau.
+//   année d'entrée et année du diplôme, contrôlés). En ligne, il confirme son vote avec
+//   un code à 6 chiffres envoyé à SON adresse e-mail de la liste électorale (une adresse
+//   = un vote), saisi sur le même appareil ; sans adresse sur la liste, il vote au bureau
+//   de vote ou fait d'abord ajouter son adresse par le Comité électoral (lireImportEmails).
+//   Aucune pièce d'identité n'est demandée ni enregistrée (réforme du 5 décembre 2026 ;
+//   la base refuse d'ailleurs toute écriture du numéro de pièce : migration
+//   scripts/migrate-elections-sans-piece.js). Sur le terminal du bureau de vote
+//   (présentiel), le contrôle d'identité est fait sur place par le bureau, sans rien enregistrer.
 // - Candidats : ordre officiel de l'affiche (champ « ordre »).
 // - Émargement : consultable à tout instant par le super admin et par les membres
 //   du bureau de vote (enregistrés par e-mail, connexion par lien reçu par e-mail).
@@ -24,7 +25,6 @@
 //   (révocable, effacée à la réinitialisation), vérifiée à chaque requête.
 const crypto = require('crypto');
 const { Prisma } = require('@prisma/client');
-const horodatages = require('./horodatage');
 
 const SCRUTIN = 'aidus-2026';
 const DUREE_CODE = 15 * 60 * 1000; // validité du code de confirmation
@@ -39,25 +39,6 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Minuscules, sans accents, mots séparés par une espace
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-// Pièces d'identité acceptées (formats ivoiriens, x = chiffre) :
-//   CNI : nouvelle carte « CIxxxxxxxxx » ou ancienne carte de 2010 « C xxxx xxxx xx » ;
-//   passeport : 2 chiffres, 2 lettres, 5 chiffres (ex. 20AB12345).
-const PIECES = { cni: 'CNI', passeport: 'Passeport' };
-const normPiece = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-function pieceValide(type, numero) {
-  const n = normPiece(numero);
-  if (type === 'cni') return /^CI\d{9}$/.test(n) || /^C\d{10}$/.test(n);
-  if (type === 'passeport') return /^\d{2}[A-Z]{2}\d{5}$/.test(n);
-  return false;
-}
-// Valeur enregistrée (unique par scrutin) : « CNI CI123456789 », « PASSEPORT 20AB12345 »
-const clePiece = (type, numero) => (type === 'passeport' ? 'PASSEPORT ' : 'CNI ') + normPiece(numero);
-// Affichage lisible : ancienne CNI regroupée « C 1234 5678 90 »
-function formatPiece(cle) {
-  const [type, n = ''] = String(cle || '').split(' ');
-  if (type === 'CNI' && /^C\d{10}$/.test(n)) return 'CNI C ' + n.slice(1, 5) + ' ' + n.slice(5, 9) + ' ' + n.slice(9);
-  return (type === 'PASSEPORT' ? 'Passeport ' : 'CNI ') + n;
-}
 const annee = (s) => { const n = parseInt(String(s || '').trim(), 10); return n >= 1950 && n <= 2100 ? n : null; };
 
 function echeanceReinitialisation(s) {
@@ -98,7 +79,6 @@ async function effacerVotes(tx, scrutinId) {
   await tx.bulletin.deleteMany({ where: { scrutinId } });
   await tx.emargement.deleteMany({ where: { scrutinId } });
   await tx.voteEnAttente.deleteMany({ where: { scrutinId } });
-  await tx.electionPiece.deleteMany({ where: { scrutinId } });
   await tx.electeur.updateMany({ where: { scrutinId, envoisCode: { gt: 0 } }, data: { envoisCode: 0 } });
   return n;
 }
@@ -188,6 +168,31 @@ function trouverElecteur(electeurs, saisie) {
 }
 
 const emailsListe = (e) => String((e && e.emails) || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => EMAIL_RE.test(x));
+
+// Import d'adresses e-mail dans la liste électorale (Comité électoral, /admin/elections) :
+// une ligne par électeur « Nom ; Prénoms ; Année d'entrée ; Année du diplôme ; e-mail(s) »
+// (séparateur ; ou tabulation, copie depuis un tableur ; plusieurs adresses séparées par
+// des espaces ou des virgules). Lignes vides, commentaires (#) et ligne d'en-tête ignorés.
+// Renvoie [{ ligne, saisie, emails, erreur }] (erreur : 'format', 'annees' ou 'email').
+function lireImportEmails(texte) {
+  const res = [];
+  String(texte || '').split(/\r?\n/).forEach((brute, i) => {
+    const t = brute.trim();
+    if (!t || t.startsWith('#')) return;
+    const cols = t.split(/\t|;/).map((c) => c.trim());
+    if (norm(cols[0]) === 'nom' && !annee(cols[2])) return; // ligne d'en-tête
+    const ligne = i + 1;
+    if (cols.length < 5) { res.push({ ligne, erreur: 'format' }); return; }
+    const saisie = { nom: cols[0], prenom: cols[1], anneeEntree: cols[2], anneeDiplome: cols[3] };
+    const emails = [...new Set(cols.slice(4).join(' ').split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+    if (!saisie.nom || !saisie.prenom || !annee(saisie.anneeEntree) || !annee(saisie.anneeDiplome)) { res.push({ ligne, saisie, erreur: 'annees' }); return; }
+    if (!emails.length || !emails.every((m) => EMAIL_RE.test(m))) { res.push({ ligne, saisie, erreur: 'email' }); return; }
+    res.push({ ligne, saisie, emails });
+  });
+  return res;
+}
+// Adresses fusionnées (sans doublon), au format du champ Electeur.emails
+const fusionnerEmails = (existantes, ajouts) => [...new Set(emailsListe({ emails: existantes }).concat(ajouts))].join(', ');
 function masquerEmail(m) {
   const [u, d] = String(m || '').split('@');
   if (!d) return '';
@@ -214,7 +219,8 @@ function codeJuste(attente, code) {
 }
 
 // Enregistre le vote confirmé : émargement + bulletin anonyme, en une transaction.
-// Les index uniques (électeur, CNI, e-mail) empêchent tout double vote, même simultané.
+// Les index uniques (électeur, e-mail) empêchent tout double vote, même simultané.
+// Aucune pièce d'identité n'est enregistrée.
 // candidatId vient de la session de l'électeur (jamais stocké avec son identité).
 // Secret du vote : l'urne entière est réécrite, dans un ordre tiré au hasard, dans la
 // transaction du vote. Tous les bulletins portent alors le même numéro de transaction
@@ -228,8 +234,8 @@ async function enregistrerVote(prisma, attente, candidatId) {
     if (!encore) throw Object.assign(new Error('attente introuvable'), { code: 'ATTENTE' });
     await tx.emargement.create({
       data: {
-        scrutinId: encore.scrutinId, electeurId: encore.electeurId, cni: encore.cni, email: encore.email || null,
-        mode: encore.mode, ip: encore.ip, terminal: encore.terminal, pieceId: encore.pieceId || null,
+        scrutinId: encore.scrutinId, electeurId: encore.electeurId, email: encore.email || null,
+        mode: encore.mode, ip: encore.ip, terminal: encore.terminal,
       },
     });
     // Nouveau bulletin, puis l'urne ENTIÈRE (nouveau compris) permutée en place : aucun bulletin
@@ -241,40 +247,16 @@ async function enregistrerVote(prisma, attente, candidatId) {
       const valeurs = Prisma.join(urne.map((b, i) => Prisma.sql`(${b.id}, ${choix[i]})`));
       await tx.$executeRaw`UPDATE "Bulletin" AS b SET "candidatId" = v.c FROM (VALUES ${valeurs}) AS v(id, c) WHERE b."id" = v.id`;
     }
-    const autres = await tx.voteEnAttente.findMany({ where: { scrutinId: encore.scrutinId, electeurId: encore.electeurId, id: { not: encore.id } }, select: { pieceId: true } });
     await tx.voteEnAttente.deleteMany({ where: { scrutinId: encore.scrutinId, electeurId: encore.electeurId } });
-    await supprimerPieces(tx, autres.map((a) => a.pieceId));
   }, { timeout: 30000 });
 }
 
-// Pièces d'identité : suppression (votes en attente annulés, expirés ou remplacés)
-async function supprimerPieces(db, ids) {
-  const liste = (ids || []).filter(Boolean);
-  if (liste.length) await db.electionPiece.deleteMany({ where: { id: { in: liste } } });
+async function annulerAttente(prisma, attente) {
+  if (attente) await prisma.voteEnAttente.deleteMany({ where: { id: attente.id } });
 }
-// garderPiece : « Changer de choix » (la pièce déjà envoyée resservira)
-async function annulerAttente(prisma, attente, { garderPiece = false } = {}) {
-  if (!attente) return;
-  const r = await prisma.voteEnAttente.deleteMany({ where: { id: attente.id } });
-  if (r.count && !garderPiece) await supprimerPieces(prisma, [attente.pieceId]);
-}
-// Votes en attente abandonnés depuis plus d'une heure : effacés avec leur pièce
+// Votes en attente abandonnés depuis plus d'une heure : effacés
 async function purgerAttentes(prisma, scrutinId, maintenant = new Date()) {
-  const vieux = await prisma.voteEnAttente.findMany({ where: { scrutinId, expireAt: { lt: new Date(maintenant.getTime() - 3600 * 1000) } }, select: { id: true, pieceId: true } });
-  if (vieux.length) {
-    await prisma.voteEnAttente.deleteMany({ where: { id: { in: vieux.map((v) => v.id) } } });
-    await supprimerPieces(prisma, vieux.map((v) => v.pieceId));
-  }
-  // Pièces orphelines (parcours abandonné après « Changer de choix ») de plus de 2 heures
-  const anciennes = await prisma.electionPiece.findMany({ where: { scrutinId, createdAt: { lt: new Date(maintenant.getTime() - 2 * 3600 * 1000) } }, select: { id: true } });
-  if (!anciennes.length) return;
-  const ids = anciennes.map((p) => p.id);
-  const [emargees, attendues] = await Promise.all([
-    prisma.emargement.findMany({ where: { pieceId: { in: ids } }, select: { pieceId: true } }),
-    prisma.voteEnAttente.findMany({ where: { pieceId: { in: ids } }, select: { pieceId: true } }),
-  ]);
-  const utilisees = new Set(emargees.concat(attendues).map((x) => x.pieceId));
-  await supprimerPieces(prisma, ids.filter((id) => !utilisees.has(id)));
+  await prisma.voteEnAttente.deleteMany({ where: { scrutinId, expireAt: { lt: new Date(maintenant.getTime() - 3600 * 1000) } } });
 }
 
 // Plafond d'envois de code par électeur (atomique, partagé entre instances)
@@ -289,54 +271,6 @@ function terminalValide(s, cle) {
   if (!s || !s.terminalCle || !cle || phase(s) === 'clos') return false;
   const a = Buffer.from(String(cle)), b = Buffer.from(s.terminalCle);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-// Scan ou photo de la pièce d'identité : orientation corrigée, 1 600 px au plus de côté,
-// JPEG ~80 % (≈ 150 à 400 Ko : lisible sans être lourd). Refus si illisible ou trop petite.
-// ⚠️ sharp chargé ici, jamais au niveau module (voir services/photo.js).
-const PIECE_COTE_MAX = 1600;
-const PIECE_COTE_MIN = 600;
-// Seuls JPEG, PNG et WebP sont décodés (contrôle des octets magiques AVANT sharp :
-// les décodeurs SVG, HEIF, etc. ne sont jamais atteints)
-function formatImage(b) {
-  if (!Buffer.isBuffer(b) || b.length < 12) return null;
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
-  if (b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
-  if (b.slice(0, 4).toString('latin1') === 'RIFF' && b.slice(8, 12).toString('latin1') === 'WEBP') return 'webp';
-  return null;
-}
-const PIECE_PIXELS_MAX = 60 * 1000 * 1000;
-// horodatage (facultatif) : { recuLe, prisLe, source, reference } → bandeau incrusté sous la photo
-async function optimiserPiece(buffer, horodatage = null) {
-  const format = formatImage(buffer);
-  if (!format) throw Object.assign(new Error('Format non accepté : reprenez la photo de votre pièce d’identité.'), { code: 'PIECE' });
-  const sharp = require('sharp');
-  const options = { limitInputPixels: PIECE_PIXELS_MAX };
-  let meta;
-  try { meta = await sharp(buffer, options).metadata(); } catch (e) { meta = null; }
-  if (!meta || !meta.width || !meta.height || meta.format !== format) {
-    throw Object.assign(new Error('Photo illisible : reprenez la photo de votre pièce d’identité.'), { code: 'PIECE' });
-  }
-  if (Math.max(meta.width, meta.height) < PIECE_COTE_MIN) {
-    throw Object.assign(new Error('Image trop petite pour être lisible : photographiez la pièce de plus près, en bonne lumière.'), { code: 'PIECE' });
-  }
-  // Photo réduite (pixels bruts : une seule compression JPEG à la fin)
-  const brut = await sharp(buffer, options).rotate()
-    .resize(PIECE_COTE_MAX, PIECE_COTE_MAX, { fit: 'inside', withoutEnlargement: true })
-    .removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  const { width, height } = brut.info;
-  const bande = horodatage ? horodatages.bandeau(horodatages.lignesHorodatage(horodatage), width) : null;
-  const encoder = (qualite) => {
-    let img = sharp(brut.data, { raw: { width, height, channels: brut.info.channels } });
-    if (bande) {
-      img = img.extend({ bottom: bande.height, background: { r: 24, g: 32, b: 28 } })
-        .composite([{ input: bande.buffer, raw: { width: bande.width, height: bande.height, channels: 4 }, top: height, left: 0 }]);
-    }
-    return img.jpeg({ quality: qualite, mozjpeg: true }).toBuffer({ resolveWithObject: true });
-  };
-  let r = await encoder(80);
-  if (r.data.length > 600 * 1024) r = await encoder(68);
-  return { buffer: r.data, mime: 'image/jpeg', taille: r.data.length, largeur: r.info.width, hauteur: r.info.height };
 }
 
 // Lien de connexion d'un membre du bureau de vote : identifiant + date d'émission, signés
@@ -446,10 +380,10 @@ function plageGmt(s) {
 
 module.exports = {
   SCRUTIN, NUL, DUREE_CODE, ESSAIS_MAX, ENVOIS_MAX, ENVOIS_ELECTEUR_MAX, EMAIL_RE, DUREE_LIEN, DUREE_SESSION_BUREAU,
-  norm, PIECES, normPiece, pieceValide, clePiece, formatPiece, annee, phase, voteOuvert, echeanceReinitialisation, BOUTON_PERMANENT,
+  norm, annee, phase, voteOuvert, echeanceReinitialisation, BOUTON_PERMANENT,
   filtreVotesReels, nbVotesReels, effacerVotes, assurerReinitialisation, charger,
   ACTEUR_SYSTEME, empreinteJournal, journaliser, verifierJournal, acteurDe, controleUrne, ordreEmargement, correspond, trouverElecteur,
-  emailsListe, masquerEmail, melanger, genererCode, hacherCode, codeJuste, enregistrerVote,
-  supprimerPieces, annulerAttente, purgerAttentes, reserverEnvoi, terminalValide, formatImage, optimiserPiece, jetonBureau, lireJetonBureau,
+  emailsListe, lireImportEmails, fusionnerEmails, masquerEmail, melanger, genererCode, hacherCode, codeJuste, enregistrerVote,
+  annulerAttente, purgerAttentes, reserverEnvoi, terminalValide, jetonBureau, lireJetonBureau,
   participation, resultats, resultatsVisibles, bouton, resumeAccueil, oublierCache, formatGmt, jourGmt, heureGmt, plageGmt,
 };

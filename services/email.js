@@ -386,7 +386,7 @@ async function sendBureauVote(to, { nom, titre, page, lien, minutes, role = 'bur
        <p style="font-size:13px;color:#7A8A7A;">Ce lien est personnel : ne le transférez pas. Si vous n’êtes pas à l’origine de cette demande, ignorez ce message.</p>`
     : (bureau
       ? `<p>Le super administrateur vous a enregistré(e) comme <strong>membre du bureau de vote</strong> — ${esc(titre)}.
-         Vous pouvez consulter la <strong>liste d’émargement</strong> à tout instant, avec les pièces d’identité jointes aux votes en ligne, pour vérification,
+         Vous pouvez consulter la <strong>liste d’émargement</strong> à tout instant (qui a voté, à quelle heure, en ligne ou au bureau ; jamais pour qui),
          ainsi que le <strong>journal des opérations</strong> (toutes les actions du super administrateur sur l’élection).</p>`
       : `<p>Le super administrateur vous a enregistré(e) comme <strong>candidat ou représentant${candidat ? ' de ' + esc(candidat) : ''}</strong> — ${esc(titre)}.
          Vous pouvez consulter à tout instant le <strong>journal des opérations</strong> : toutes les actions du super administrateur sur l’élection,
