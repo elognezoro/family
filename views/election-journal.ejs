@@ -84,7 +84,7 @@
                 <time datetime="<%= new Date(e.createdAt).toISOString() %>"><%= formatGmt(e.createdAt) %></time>
               </div>
               <% if (e.details) { %><p class="journal-entree__details"><%= e.details %></p><% } %>
-              <p class="journal-entree__acteur">Par : <%= e.acteur %> · <span class="journal-empreinte"><code><%= e.empreinte.slice(0, 12) %></code></span></p>
+              <p class="journal-entree__acteur">Par : <%= e.acteur %> · <span class="journal-empreinte"><code><%= e.empreinte.slice(0, 16) %></code></span></p>
             </li>
           <% }) %>
         </ol>
