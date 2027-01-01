@@ -32,7 +32,8 @@
     $('mtNb').textContent = n ? n + (n > 1 ? ' vidéos' : ' vidéo') : 'Aucune vidéo ne correspond. Essaie un autre mot ou choisis « Tout ».';
     $('mtVide').hidden = true;
     // Bloc d'offre : juste après la première rubrique affichée, jamais entre les filtres et les résultats
-    var offre = document.querySelector('.mt-offre'), premiere = document.querySelector('.mt-rubrique:not([hidden])');
+    var offre = document.querySelector('.mt-offre');
+    var premiere = document.querySelector('.mt-rubrique:not([hidden]):not([data-rub="ANN"])') || document.querySelector('.mt-rubrique:not([hidden])');
     if (offre) { if (premiere) premiere.after(offre); else $('mtListe').appendChild(offre); }
   }
   ['mtQ', 'mtCycle', 'mtDisc'].forEach(function (id) { $(id).addEventListener('input', appliquer); });

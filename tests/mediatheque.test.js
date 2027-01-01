@@ -164,3 +164,12 @@ test('accueil : bandeau de la médiathèque, avec des vidéos publiques déjà p
   assert.match(vue, /href="\/mediatheque" class="btn btn--amber btn--lg">🎬 Médiathèque/, 'bouton dans le haut de l’accueil');
   assert.match(vue, /<section class="mt-accueil"/, 'bandeau sous le haut de page');
 });
+
+test('rubrique « Actualités » en tête, bloc d’offre après la première rubrique pédagogique', async () => {
+  assert.equal(data.RUBRIQUES[0].prefixe, 'ANN');
+  const h = await rendre('2027-01-01T15:00:00Z');
+  const titres = [...h.matchAll(/<h2 class="mt-rub">([^<]+)<\/h2>/g)].map((m) => m[1]);
+  assert.equal(titres[0], 'Actualités');
+  const offre = h.indexOf('<section class="mt-offre">'), actualites = h.indexOf('>Actualités</h2>'), deuxieme = h.indexOf('>' + titres[1] + '</h2>');
+  assert.ok(actualites < deuxieme && deuxieme < offre, 'offre après la première rubrique pédagogique');
+});
