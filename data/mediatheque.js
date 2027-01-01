@@ -27,15 +27,16 @@
 // Les fichiers vidéo sont dans Vercel Blob (services/mediatheque.js, scripts/mediatheque-envoyer.js) :
 // aucune adresse de fichier dans le dépôt, qui est public.
 
-// « Actualités » en tête (demande de l'utilisateur, 1er janvier 2027)
+// « Actualités » en tête (demande de l'utilisateur, 1er janvier 2027). slug : adresse de partage de la
+// rubrique (/mediatheque/<slug>), à ne jamais changer une fois publiée (liens déjà partagés).
 const RUBRIQUES = [
-  { prefixe: 'ANN', titre: 'Actualités' },
-  { prefixe: 'PUB-LEC', titre: 'Leçons filmées' },
-  { prefixe: 'CAP', titre: 'Capsules' },
-  { prefixe: 'TUT-TP', titre: 'TP pas à pas', intro: 'Les vidéos sont ouvertes à tous. Pour faire le TP toi-même dans le laboratoire virtuel, abonne-toi au cours.' },
-  { prefixe: 'PUB-DIS', titre: 'Découvrir une discipline' },
-  { prefixe: 'TUT-PLT', titre: 'Utiliser la plateforme' },
-  { prefixe: 'PUB-PLT', titre: 'EduWeb en bref' },
+  { prefixe: 'ANN', slug: 'actualites', titre: 'Actualités' },
+  { prefixe: 'PUB-LEC', slug: 'lecons-filmees', titre: 'Leçons filmées' },
+  { prefixe: 'CAP', slug: 'capsules', titre: 'Capsules' },
+  { prefixe: 'TUT-TP', slug: 'tp-pas-a-pas', titre: 'TP pas à pas', intro: 'Les vidéos sont ouvertes à tous. Pour faire le TP toi-même dans le laboratoire virtuel, abonne-toi au cours.' },
+  { prefixe: 'PUB-DIS', slug: 'decouvrir-une-discipline', titre: 'Découvrir une discipline' },
+  { prefixe: 'TUT-PLT', slug: 'utiliser-la-plateforme', titre: 'Utiliser la plateforme' },
+  { prefixe: 'PUB-PLT', slug: 'eduweb-en-bref', titre: 'EduWeb en bref' },
 ];
 
 const VIDEOS = [

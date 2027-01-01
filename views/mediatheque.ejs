@@ -2,7 +2,10 @@
     Locals : rubriques [{ prefixe, titre, intro, videos }], une { video, image } ou null, disciplines,
     nombre, lecteur (JSON des vidéos visibles), tarifs { primaire, cycle1, cycle2 }, eschool { inscription,
     connexion }, fcfa(), libelleVues() (compteur de visionnage, v.vues). Vidéos ouvertes à tous ; TP interactifs réservés aux abonnés (jamais de lien vers
-    un TP) ; pas de bouton de téléchargement. %>
+    un TP) ; pas de bouton de téléchargement.
+    Adresses de partage (1er janvier 2027) : rubActive (préfixe de la rubrique choisie par l'adresse), videoActive (code de la
+    vidéo à ouvrir), titrePage, baseLiens (base des liens partagés), indisponible (vidéo ou rubrique de l'adresse
+    momentanément sans fichier) ; r.adresse et v.adresse (services/mediatheque.js). %>
 <%
   function coursCta(v, classe) {
     if (v.cta === 'participer') return '<a class="btn ' + (classe || 'btn--primary') + ' mt-cta" target="_blank" rel="noopener" href="' + eschool.inscription + '">Crée ton compte pour participer</a>';
@@ -11,7 +14,29 @@
     return '<a class="btn ' + (classe || 'btn--primary') + ' mt-cta" target="_blank" rel="noopener" href="' + eschool.inscription + '">' + libelle.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</a>';
   }
   var premiere = true;
+  var actif = locals.rubActive || '';
+  var partageVideo = function (v) { return v.acces === 'P'; };
 %>
+<%# Bloc d'offre : après la première rubrique de vidéos pédagogiques affichée (pas après les actualités),
+    sinon à la fin de la liste %>
+<% var offre = function () { %>
+          <section class="mt-offre">
+            <h2>La vidéo te montre. Le cours te fait progresser.</h2>
+            <div class="mt-off2">
+              <div><h3>Ici, gratuitement</h3><ul><li>Les vidéos de la médiathèque</li><li>Des leçons, des capsules et des TP à regarder</li></ul></div>
+              <div><h3>Avec ton abonnement annuel (12 mois)</h3><ul>
+                <li>Toutes les leçons interactives de ton niveau, dans ta discipline</li>
+                <li>Des exercices avec des explications détaillées</li>
+                <li>Des TP virtuels à faire toi-même, des ateliers ou un laboratoire de langue, selon la discipline</li>
+                <li>Des devoirs pour suivre tes progrès</li>
+              </ul></div>
+            </div>
+            <div class="mt-actions">
+              <a class="btn btn--primary" href="#abo">Choisis tes cours</a>
+              <span>Abonnement annuel : <b><%= fcfa(tarifs.primaire) %></b> par classe au primaire, <b><%= fcfa(tarifs.cycle1) %></b> par discipline de la 6e à la 3e, <b><%= fcfa(tarifs.cycle2) %></b> de la 2nde à la Terminale</span>
+            </div>
+          </section>
+<% } %>
 <div class="mediatheque">
   <section class="container mt-une">
     <div>
@@ -44,15 +69,20 @@
     </section>
 
     <div class="mt-onglets" id="mtOnglets" role="group" aria-label="Rubriques">
-      <button type="button" data-rub="" aria-pressed="true">Tout</button>
-      <% rubriques.forEach(function (r) { %><button type="button" data-rub="<%= r.prefixe %>" aria-pressed="false"><%= r.titre %></button><% }) %>
+      <button type="button" data-rub="" data-url="/mediatheque" data-titre="<%= locals.titrePage || '' %>" aria-pressed="<%= !actif %>">Tout</button>
+      <% rubriques.forEach(function (r) { %><button type="button" data-rub="<%= r.prefixe %>" data-url="<%= r.adresse %>" data-titre="<%= r.titre %> — Médiathèque EduWeb" aria-pressed="<%= actif === r.prefixe %>"><%= r.titre %></button><% }) %>
     </div>
+    <% if (locals.indisponible) { %><p class="mt-indispo" role="status">Cette vidéo est momentanément indisponible. Reviens dans quelques minutes, avec le même lien.</p><% } %>
     <p class="mt-nb" id="mtNb" aria-live="polite"><%= nombre %> vidéo<%= nombre > 1 ? 's' : '' %></p>
+    <p class="mt-sr" id="mtAnnonce" role="status" aria-live="polite"></p>
 
     <div id="mtListe">
       <% rubriques.forEach(function (r) { %>
-        <section class="mt-rubrique" data-rub="<%= r.prefixe %>">
-          <h2 class="mt-rub"><%= r.titre %></h2>
+        <section class="mt-rubrique" data-rub="<%= r.prefixe %>" id="<%= r.slug %>"<%= actif && actif !== r.prefixe ? ' hidden' : '' %>>
+          <div class="mt-rubtete">
+            <h2 class="mt-rub"><a href="<%= r.adresse %>" data-rub-lien="<%= r.prefixe %>"><%= r.titre %></a></h2>
+            <button type="button" class="mt-partager" data-partage="<%= r.adresse %>" data-titre="<%= r.titre %> — Médiathèque EduWeb" aria-label="Partager la rubrique <%= r.titre %>"><span aria-hidden="true">🔗</span> Partager</button>
+          </div>
           <% if (r.intro) { %><p class="mt-rubp"><%= r.intro %></p><% } %>
           <div class="mt-grille">
             <% r.videos.forEach(function (v) { var ouverte = v.acces === 'P'; %>
@@ -64,7 +94,7 @@
                 </button>
                 <div class="mt-carte__co">
                   <small><%= v.cours && v.cours !== 'un cours' ? v.cours : r.titre %></small>
-                  <h3><%= v.titre %></h3>
+                  <h3><% if (partageVideo(v)) { %><a href="<%= v.adresse %>" data-c="<%= v.code %>"><%= v.titre %></a><% } else { %><%= v.titre %><% } %></h3>
                   <% if (ouverte) { %><span class="mt-vues" data-vues="<%= v.code %>" data-n="<%= v.vues %>"><span aria-hidden="true">👁</span> <%= libelleVues(v.vues) %></span><% } %>
                   <p><%= v.texte %></p>
                   <% if (v.code.indexOf('TUT-TP-') === 0) { %><span class="mt-res">🔒 Le TP à faire est réservé aux abonnés</span><% } %>
@@ -75,26 +105,9 @@
             <% }) %>
           </div>
         </section>
-        <%# Bloc d'offre après la première rubrique de vidéos pédagogiques (pas après les actualités) %>
-        <% if (premiere && r.prefixe !== 'ANN') { premiere = false; %>
-          <section class="mt-offre">
-            <h2>La vidéo te montre. Le cours te fait progresser.</h2>
-            <div class="mt-off2">
-              <div><h3>Ici, gratuitement</h3><ul><li>Les vidéos de la médiathèque</li><li>Des leçons, des capsules et des TP à regarder</li></ul></div>
-              <div><h3>Avec ton abonnement annuel (12 mois)</h3><ul>
-                <li>Toutes les leçons interactives de ton niveau, dans ta discipline</li>
-                <li>Des exercices avec des explications détaillées</li>
-                <li>Des TP virtuels à faire toi-même, des ateliers ou un laboratoire de langue, selon la discipline</li>
-                <li>Des devoirs pour suivre tes progrès</li>
-              </ul></div>
-            </div>
-            <div class="mt-actions">
-              <a class="btn btn--primary" href="#abo">Choisis tes cours</a>
-              <span>Abonnement annuel : <b><%= fcfa(tarifs.primaire) %></b> par classe au primaire, <b><%= fcfa(tarifs.cycle1) %></b> par discipline de la 6e à la 3e, <b><%= fcfa(tarifs.cycle2) %></b> de la 2nde à la Terminale</span>
-            </div>
-          </section>
-        <% } %>
+        <% if (premiere && r.prefixe !== 'ANN' && (!actif || actif === r.prefixe)) { premiere = false; offre(); } %>
       <% }) %>
+      <% if (premiere) { offre(); } %>
       <p class="mt-vide" id="mtVide" hidden>Aucune vidéo ne correspond. Essaie un autre mot ou choisis « Tout ».</p>
     </div>
 
@@ -144,11 +157,16 @@
       <h2 id="mtDt"></h2>
       <p id="mtDp"></p>
       <div class="mt-actions" id="mtDa"></div>
+      <div class="mt-partage" id="mtPartage" hidden>
+        <button type="button" class="mt-partager" id="mtPartager"><span aria-hidden="true">🔗</span> Partager cette vidéo</button>
+        <a class="mt-partager mt-partager--wa" id="mtWhatsApp" target="_blank" rel="noopener" href="https://wa.me/">WhatsApp</a>
+        <span class="mt-sr" id="mtAnnonceDlg" role="status" aria-live="polite"></span>
+      </div>
       <small class="mt-pied__droits">© EduWeb – reproduction interdite</small>
     </div>
   </dialog>
 </div>
 
 <script type="application/json" id="mtDonnees"><%- lecteur %></script>
-<script>window.MEDIATHEQUE = { inscription: <%- JSON.stringify(eschool.inscription) %>, tarifs: <%- JSON.stringify(tarifs) %> };</script>
+<script>window.MEDIATHEQUE = { inscription: <%- JSON.stringify(eschool.inscription) %>, tarifs: <%- JSON.stringify(tarifs) %>, video: <%- JSON.stringify(locals.videoActive || '') %>, base: <%- JSON.stringify(locals.baseLiens || '') %>, titre: <%- JSON.stringify(locals.titrePage || '').replace(/</g, '\\u003c') %> };</script>
 <script src="/js/mediatheque.js?v=<%= v('js/mediatheque.js') %>" defer></script>

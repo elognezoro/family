@@ -50,7 +50,7 @@
     </div>
     <div class="mt-accueil__vignettes">
       <% mediatheque.videos.forEach(function (v) { %>
-        <a href="/mediatheque" class="mt-accueil__vignette" aria-label="Médiathèque : <%= v.titre %>">
+        <a href="<%= v.adresse %>" class="mt-accueil__vignette" aria-label="Regarder : <%= v.titre %>">
           <span class="mt-accueil__image">
             <img src="<%= v.vignette %>" alt="" width="640" height="360" loading="lazy">
             <span class="mt-lec"><i></i></span>

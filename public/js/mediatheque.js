@@ -1,6 +1,9 @@
 // Médiathèque EduWeb (/mediatheque) : recherche et filtres, lecteur vidéo (version verticale sur
 // téléphone tenu droit), invitation à l'abonnement en fin de lecture, calculateur de l'abonnement
 // annuel élève. Les cartes sont rendues par le serveur ; ce script les montre ou les cache.
+// Adresses de partage : chaque rubrique (/mediatheque/<rubrique>) et chaque vidéo
+// (/mediatheque/video/<code>-<titre>) a la sienne ; la barre d'adresse suit la rubrique choisie et la
+// vidéo ouverte (sans ajouter de pas à l'historique), et les boutons « Partager » donnent ces adresses.
 (function () {
   var D = JSON.parse(document.getElementById('mtDonnees').textContent || '[]');
   var CFG = window.MEDIATHEQUE || {};
@@ -13,8 +16,20 @@
   var esc = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); };
   var nu = function (s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").toLowerCase(); };
 
+  // ─── Adresse de la page (partage) ───
+  var TITRE = CFG.titre || document.title;
+  // Base des liens partagés, donnée par le serveur (family.eduweb.ci), jamais l'adresse technique du site
+  var ORIGINE = CFG.base || location.origin;
+  function remplacerAdresse(u) {
+    if (!u || !window.history || !history.replaceState || location.pathname + location.search === u) return;
+    try { history.replaceState(history.state, '', u); } catch (e) { /* adresse refusée : on garde l'actuelle */ }
+  }
+  var ongletActif = function () { return document.querySelector('#mtOnglets button[aria-pressed="true"]'); };
+  var adresseOnglet = function () { var b = ongletActif(); return (b && b.dataset.url) || '/mediatheque'; };
+  var titreOnglet = function () { var b = ongletActif(); return (b && b.dataset.titre) || TITRE; };
+
   // ─── Recherche, cycle, discipline, rubriques ───
-  var rub = '';
+  var rub = ongletActif() ? ongletActif().dataset.rub : '';
   function appliquer() {
     var mots = nu($('mtQ').value.trim()).split(/\s+/).filter(Boolean);
     var cy = $('mtCycle').value, di = $('mtDisc').value, n = 0;
@@ -37,13 +52,42 @@
     if (offre) { if (premiere) premiere.after(offre); else $('mtListe').appendChild(offre); }
   }
   ['mtQ', 'mtCycle', 'mtDisc'].forEach(function (id) { $(id).addEventListener('input', appliquer); });
+  function choisirRubrique(b) {
+    rub = b.dataset.rub;
+    document.querySelectorAll('#mtOnglets button').forEach(function (z) { z.setAttribute('aria-pressed', String(z === b)); });
+    appliquer();
+    remplacerAdresse(b.dataset.url);
+    if (!dlg.open) document.title = b.dataset.titre || TITRE;
+  }
   document.querySelectorAll('#mtOnglets button').forEach(function (b) {
-    b.addEventListener('click', function () {
-      rub = b.dataset.rub;
-      document.querySelectorAll('#mtOnglets button').forEach(function (z) { z.setAttribute('aria-pressed', String(z === b)); });
-      appliquer();
-    });
+    b.addEventListener('click', function () { choisirRubrique(b); });
   });
+
+  // ─── Partage : menu de partage du téléphone, sinon lien copié ───
+  function signaler(bouton, texte) {
+    if (!bouton) return;
+    // Annonce aussi pour les lecteurs d'écran (zone du lecteur quand il est ouvert : le reste est inerte)
+    var zone = $(dlg.open ? 'mtAnnonceDlg' : 'mtAnnonce');
+    if (zone) { zone.textContent = ''; setTimeout(function () { zone.textContent = texte; }, 50); }
+    if (!bouton.dataset.libelle) bouton.dataset.libelle = bouton.innerHTML;
+    bouton.textContent = texte;
+    clearTimeout(bouton._minuterie);
+    bouton._minuterie = setTimeout(function () { bouton.innerHTML = bouton.dataset.libelle; }, 2500);
+  }
+  function copier(lien, bouton) {
+    var secours = function () { window.prompt('Copie ce lien :', lien); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(lien).then(function () { signaler(bouton, 'Lien copié ✓'); }, secours);
+    } else secours();
+  }
+  function partager(adresse, titre, bouton) {
+    var lien = ORIGINE + adresse;
+    if (navigator.share) {
+      navigator.share({ title: titre, text: titre, url: lien }).catch(function (e) { if (!e || e.name !== 'AbortError') copier(lien, bouton); });
+      return;
+    }
+    copier(lien, bouton);
+  }
 
   // ─── Lecteur ───
   var dlg = $('mtDialog'), vid = $('mtVideo'), cur = null;
@@ -66,10 +110,22 @@
     $('mtDt').textContent = x.t;
     $('mtDp').textContent = x.a === 'R' ? 'Cette vidéo est réservée aux élèves-professeurs inscrits à la formation.' : x.p;
     $('mtDa').innerHTML = res(x) + prix(x) + cta(x) + (x.co ? '<a class="btn btn--ghost" href="#abo" data-fermer>Choisir plusieurs cours</a>' : '');
-    if (dlg.showModal) dlg.showModal(); else { dlg.setAttribute('open', ''); dlg.classList.add('mt-dialog--secours'); }
+    // Partage : seulement une vidéo ouverte au public, avec son adresse
+    var partageable = x.a === 'P' && x.u;
+    $('mtPartage').hidden = !partageable;
+    if (partageable) $('mtWhatsApp').href = 'https://wa.me/?text=' + encodeURIComponent(x.t + ' — ' + ORIGINE + x.u);
+    if (x.i) vid.poster = x.i; else vid.removeAttribute('poster');
+    if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else { dlg.setAttribute('open', ''); dlg.classList.add('mt-dialog--secours'); } }
+    if (partageable) { remplacerAdresse(x.u); document.title = x.t + ' — Médiathèque EduWeb'; }
     if (src) { var p = vid.play(); if (p && p.catch) p.catch(function () {}); }
   }
+  // Lecteur fermé : l'adresse et le titre redeviennent ceux de la rubrique affichée
+  function apresFermeture() {
+    if (location.pathname.indexOf('/mediatheque/video/') === 0) remplacerAdresse(adresseOnglet());
+    document.title = titreOnglet();
+  }
   function fermer() {
+    apresFermeture();
     if (dlg.close) { dlg.close(); return; }
     dlg.removeAttribute('open'); dlg.classList.remove('mt-dialog--secours');
     vid.pause(); vid.removeAttribute('src'); vid.load(); // navigateur sans <dialog> : pas d'événement « close »
@@ -83,13 +139,33 @@
     vid.hidden = true;
     $('mtDp').textContent = 'Cette vidéo est momentanément indisponible. Recharge la page dans quelques minutes.';
   });
+  // Un clic simple sur un lien de vidéo ou de rubrique reste sur la page ; Ctrl/Cmd/Maj-clic ou clic du
+  // milieu : le navigateur ouvre l'adresse dans un nouvel onglet, comme tout lien
+  var clicSimple = function (e) { return e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey; };
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button[data-c]');
     if (b && parCode[b.dataset.c]) { ouvrir(parCode[b.dataset.c]); return; }
+    var lien = e.target.closest('a[data-c]');
+    if (lien && parCode[lien.dataset.c] && clicSimple(e)) { e.preventDefault(); ouvrir(parCode[lien.dataset.c]); return; }
+    var lienRub = e.target.closest('a[data-rub-lien]');
+    if (lienRub && clicSimple(e)) {
+      var onglet = document.querySelector('#mtOnglets button[data-rub="' + lienRub.dataset.rubLien + '"]');
+      if (onglet) {
+        e.preventDefault();
+        choisirRubrique(onglet);
+        var sec = document.querySelector('.mt-rubrique[data-rub="' + lienRub.dataset.rubLien + '"]');
+        if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start' });
+      }
+      return;
+    }
+    var p = e.target.closest('[data-partage]');
+    if (p) { partager(p.dataset.partage, p.dataset.titre || document.title, p); return; }
     if (e.target.closest('[data-fermer]')) fermer();
   });
   $('mtFermer').addEventListener('click', fermer);
-  dlg.addEventListener('close', function () { vid.pause(); vid.removeAttribute('src'); vid.load(); });
+  $('mtPartager').addEventListener('click', function () { if (cur && cur.u) partager(cur.u, cur.t + ' — Médiathèque EduWeb', $('mtPartager')); });
+  // Événement « close » (différé) : rien si le lecteur a été rouvert entre-temps (Retour puis Avance rapides)
+  dlg.addEventListener('close', function () { if (dlg.open) return; apresFermeture(); vid.pause(); vid.removeAttribute('src'); vid.load(); });
   // Clic sur le fond : fermeture
   dlg.addEventListener('click', function (e) { if (e.target === dlg) fermer(); });
   // ─── Compteur de visionnage : une vue quand la lecture a vraiment commencé (3 s) ───
@@ -167,4 +243,22 @@
   $('mtDs').addEventListener('change', pr);
   ds();
   appliquer();
+  // Adresse d'une vidéo : le lecteur s'ouvre sur elle
+  if (CFG.video && parCode[CFG.video]) ouvrir(parCode[CFG.video]);
+
+  // Retour / Avance du navigateur (entrées « #abo » de la page) : l'écran suit l'adresse
+  var codeDeChemin = function (p) {
+    var m = /^\/mediatheque\/video\/([a-z]+(?:-[a-z]+)?-\d{2})(?!\d)/i.exec(p);
+    return m ? m[1].toUpperCase() : '';
+  };
+  window.addEventListener('popstate', function () {
+    var chemin = location.pathname;
+    var code = codeDeChemin(chemin);
+    if (code && parCode[code]) { ouvrir(parCode[code]); return; }
+    // D'abord la rubrique de l'adresse (l'adresse ne change pas), puis la fermeture du lecteur
+    var onglet = document.querySelector('#mtOnglets button[data-url="' + chemin.replace(/"/g, '') + '"]')
+      || document.querySelector('#mtOnglets button[data-rub=""]');
+    if (onglet && onglet !== ongletActif()) choisirRubrique(onglet);
+    if (dlg.open) fermer();
+  });
 })();
