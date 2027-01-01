@@ -158,6 +158,7 @@ app.use('/loterie', require('./routes/loterie'));
 app.use('/ouvrages', require('./routes/ouvrages'));
 app.use('/chansons', require('./routes/chansons'));
 app.use('/ressources', require('./routes/ressources'));
+app.use('/mediatheque', require('./routes/mediatheque'));
 app.use('/competitions', require('./routes/competitions'));
 app.use('/dons', require('./routes/dons'));
 app.use('/elections', require('./routes/elections'));

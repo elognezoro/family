@@ -1,0 +1,152 @@
+<%# Médiathèque EduWeb (routes/mediatheque.js), d'après la maquette validée le 1er janvier 2027.
+    Locals : rubriques [{ prefixe, titre, intro, videos }], une { video, image } ou null, disciplines,
+    nombre, lecteur (JSON des vidéos visibles), tarifs { primaire, cycle1, cycle2 }, eschool { inscription,
+    connexion }, fcfa(). Vidéos ouvertes à tous ; TP interactifs réservés aux abonnés (jamais de lien vers
+    un TP) ; pas de bouton de téléchargement. %>
+<%
+  function coursCta(v, classe) {
+    if (v.cta === 'participer') return '<a class="btn ' + (classe || 'btn--primary') + ' mt-cta" target="_blank" rel="noopener" href="' + eschool.inscription + '">Crée ton compte pour participer</a>';
+    if (!v.cours) return '';
+    var libelle = v.cours === 'un cours' ? 'Abonne-toi à un cours' : 'Abonne-toi : ' + v.cours;
+    return '<a class="btn ' + (classe || 'btn--primary') + ' mt-cta" target="_blank" rel="noopener" href="' + eschool.inscription + '">' + libelle.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</a>';
+  }
+  var premiere = true;
+%>
+<div class="mediatheque">
+  <section class="container mt-une">
+    <div>
+      <span class="mt-eyebrow">Médiathèque EduWeb</span>
+      <h1>Regarde une leçon.<br>Puis suis tout le cours.</h1>
+      <p>Des leçons filmées, des capsules et des TP virtuels, du primaire à la Terminale. Le cours complet t’attend sur E-School EduWeb, avec ton abonnement annuel.</p>
+      <div class="mt-actions">
+        <a class="btn btn--primary btn--lg" target="_blank" rel="noopener" href="<%= eschool.inscription %>">Crée ton compte</a>
+        <a class="btn btn--ghost btn--lg" href="#abo">Choisis un ou plusieurs cours</a>
+      </div>
+    </div>
+    <% if (une) { %>
+      <button type="button" class="mt-vue" data-c="<%= une.video.code %>" aria-label="Regarder : <%= une.video.titre %>">
+        <img src="<%= une.image %>?v=1" alt="" width="1100" height="618">
+        <span class="mt-lec"><i></i></span>
+      </button>
+    <% } %>
+  </section>
+
+  <div class="container">
+    <section class="mt-filtres" aria-label="Chercher une vidéo">
+      <label>Chercher<input id="mtQ" type="search" placeholder="Un titre, une classe, une discipline" autocomplete="off"></label>
+      <label>Cycle<select id="mtCycle">
+        <option value="">Tous</option><option value="0">Primaire</option><option value="1">1er cycle, 6e à 3e</option><option value="2">2nd cycle, 2nde à Tle</option>
+      </select></label>
+      <label>Discipline<select id="mtDisc">
+        <option value="">Toutes</option>
+        <% disciplines.forEach(function (d) { %><option value="<%= d %>"><%= d %></option><% }) %>
+      </select></label>
+    </section>
+
+    <div class="mt-onglets" id="mtOnglets" role="group" aria-label="Rubriques">
+      <button type="button" data-rub="" aria-pressed="true">Tout</button>
+      <% rubriques.forEach(function (r) { %><button type="button" data-rub="<%= r.prefixe %>" aria-pressed="false"><%= r.titre %></button><% }) %>
+    </div>
+    <p class="mt-nb" id="mtNb" aria-live="polite"><%= nombre %> vidéo<%= nombre > 1 ? 's' : '' %></p>
+
+    <div id="mtListe">
+      <% rubriques.forEach(function (r) { %>
+        <section class="mt-rubrique" data-rub="<%= r.prefixe %>">
+          <h2 class="mt-rub"><%= r.titre %></h2>
+          <% if (r.intro) { %><p class="mt-rubp"><%= r.intro %></p><% } %>
+          <div class="mt-grille">
+            <% r.videos.forEach(function (v) { var ouverte = v.acces === 'P'; %>
+              <article class="mt-carte<%= ouverte ? '' : ' mt-carte--fermee' %>" data-c="<%= v.code %>">
+                <button type="button" class="mt-carte__im" data-c="<%= v.code %>" aria-label="<%= ouverte ? 'Regarder' : 'Voir comment ouvrir' %> : <%= v.titre %>">
+                  <img loading="lazy" src="<%= v.vignette %>?v=1" alt="" width="640" height="360">
+                  <% if (ouverte) { %><span class="mt-lec"><i></i></span><% } else { %><span class="mt-cad">🔒 Réservé aux élèves-professeurs</span><% } %>
+                  <% if (v.duree) { %><span class="mt-du"><%= v.duree %></span><% } %>
+                </button>
+                <div class="mt-carte__co">
+                  <small><%= v.cours && v.cours !== 'un cours' ? v.cours : r.titre %></small>
+                  <h3><%= v.titre %></h3>
+                  <p><%= v.texte %></p>
+                  <% if (v.code.indexOf('TUT-TP-') === 0) { %><span class="mt-res">🔒 Le TP à faire est réservé aux abonnés</span><% } %>
+                  <% if (v.prix) { %><span class="mt-prix"><b><%= fcfa(v.prix) %></b> · abonnement annuel</span><% } %>
+                  <%- coursCta(v) %>
+                </div>
+              </article>
+            <% }) %>
+          </div>
+        </section>
+        <% if (premiere) { premiere = false; %>
+          <section class="mt-offre">
+            <h2>La vidéo te montre. Le cours te fait progresser.</h2>
+            <div class="mt-off2">
+              <div><h3>Ici, gratuitement</h3><ul><li>Les vidéos de la médiathèque</li><li>Des leçons, des capsules et des TP à regarder</li></ul></div>
+              <div><h3>Avec ton abonnement annuel (12 mois)</h3><ul>
+                <li>Toutes les leçons interactives de ton niveau, dans ta discipline</li>
+                <li>Des exercices avec des explications détaillées</li>
+                <li>Des TP virtuels à faire toi-même, des ateliers ou un laboratoire de langue, selon la discipline</li>
+                <li>Des devoirs pour suivre tes progrès</li>
+              </ul></div>
+            </div>
+            <div class="mt-actions">
+              <a class="btn btn--primary" href="#abo">Choisis tes cours</a>
+              <span>Abonnement annuel : <b><%= fcfa(tarifs.primaire) %></b> par classe au primaire, <b><%= fcfa(tarifs.cycle1) %></b> par discipline de la 6e à la 3e, <b><%= fcfa(tarifs.cycle2) %></b> de la 2nde à la Terminale</span>
+            </div>
+          </section>
+        <% } %>
+      <% }) %>
+      <p class="mt-vide" id="mtVide" hidden>Aucune vidéo ne correspond. Essaie un autre mot ou choisis « Tout ».</p>
+    </div>
+
+    <section class="mt-etapes" id="abo">
+      <div>
+        <h2>Abonne-toi à un ou plusieurs cours</h2>
+        <ol>
+          <li>Crée ton compte, c’est gratuit.</li>
+          <li>Choisis ton statut, ton niveau, ta série et tes disciplines.</li>
+          <li>Ajoute un ou plusieurs cours au panier.</li>
+          <li>Paie par Wave ou Orange Money.</li>
+        </ol>
+        <p>EduWeb valide le paiement, puis tes cours s’ouvrent pour 12 mois : c’est un abonnement annuel.</p>
+        <a class="btn btn--amber" target="_blank" rel="noopener" href="<%= eschool.inscription %>">Crée ton compte</a>
+        <p>Déjà inscrit ? <a class="mt-lien-clair" target="_blank" rel="noopener" href="<%= eschool.connexion %>">Connecte-toi</a></p>
+      </div>
+      <div class="mt-choix">
+        <h3>Calcule ton abonnement annuel élève</h3>
+        <label>Ton niveau et ta série<select id="mtNiv"></select></label>
+        <div class="mt-ds" id="mtDs" role="group" aria-label="Disciplines"></div>
+        <div class="mt-tot"><span id="mtNc"></span><b id="mtPx"></b></div>
+        <a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="<%= eschool.connexion %>">Continuer sur E-School EduWeb</a>
+        <small>Estimation pour un abonnement annuel (12 mois). Tu confirmes ton choix et tu paies sur E-School EduWeb, jamais sur cette page.</small>
+      </div>
+    </section>
+
+    <section class="mt-parents">
+      <div>
+        <h2>Parents : offrez un cours à votre enfant</h2>
+        <p>Un seul paiement pour un abonnement annuel. Votre enfant travaille à son rythme, sur téléphone ou ordinateur, et revoit chaque leçon autant de fois qu’il le veut.</p>
+      </div>
+      <a class="btn btn--primary" href="#abo">Calculer le prix</a>
+    </section>
+
+    <p class="mt-copyright">© EduWeb – reproduction interdite</p>
+  </div>
+
+  <div class="mt-bas"><a class="btn btn--primary" target="_blank" rel="noopener" href="<%= eschool.inscription %>">Crée ton compte et abonne-toi</a></div>
+
+  <dialog class="mt-dialog" id="mtDialog" aria-labelledby="mtDt">
+    <button type="button" class="mt-fx" id="mtFermer">Fermer</button>
+    <div class="mt-vw">
+      <video id="mtVideo" controls playsinline preload="metadata" controlslist="nodownload noremoteplayback" disablepictureinpicture></video>
+      <div class="mt-fin" id="mtFin" hidden><h2 id="mtFt"></h2><p id="mtFp"></p><span id="mtFa"></span><button type="button" class="mt-rv" id="mtRevoir">Revoir la vidéo</button></div>
+    </div>
+    <div class="mt-pied">
+      <h2 id="mtDt"></h2>
+      <p id="mtDp"></p>
+      <div class="mt-actions" id="mtDa"></div>
+      <small class="mt-pied__droits">© EduWeb – reproduction interdite</small>
+    </div>
+  </dialog>
+</div>
+
+<script type="application/json" id="mtDonnees"><%- lecteur %></script>
+<script>window.MEDIATHEQUE = { inscription: <%- JSON.stringify(eschool.inscription) %>, tarifs: <%- JSON.stringify(tarifs) %> };</script>
+<script src="/js/mediatheque.js?v=<%= v('js/mediatheque.js') %>" defer></script>
