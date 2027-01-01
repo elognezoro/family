@@ -75,7 +75,8 @@
             <% }) %>
           </div>
         </section>
-        <% if (premiere) { premiere = false; %>
+        <%# Bloc d'offre après la première rubrique de vidéos pédagogiques (pas après les actualités) %>
+        <% if (premiere && r.prefixe !== 'ANN') { premiere = false; %>
           <section class="mt-offre">
             <h2>La vidéo te montre. Le cours te fait progresser.</h2>
             <div class="mt-off2">
