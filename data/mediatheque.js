@@ -21,7 +21,7 @@
 // commentées par une voix (la sienne, ElevenLabs ou toute autre) figurent dans la médiathèque. Les vidéos
 // non conformes ont été supprimées de la médiathèque (fiche et fichier) le 1er janvier 2027, à sa demande :
 // TUT-PLT-01, TUT-PLT-03, TUT-PLT-04, TUT-TP-05, TUT-TP-06, TUT-TP-07 (les vidéos à refaire reviennent
-// dans leur nouvelle version, validée par l'utilisateur : TUT-TP-05 le 1er janvier 2027), PUB-PLT-01, PUB-PLT-02, PUB-DIS-01 à 04, ANN-01. La vidéo des jeux (ANN-02)
+// dans leur nouvelle version, validée par l'utilisateur : TUT-TP-05 et TUT-PLT-03 le 1er janvier 2027), PUB-PLT-01, PUB-PLT-02, PUB-DIS-01 à 04, ANN-01. La vidéo des jeux (ANN-02)
 // est gardée à sa demande. Les fichiers du PC et du Drive ne sont pas concernés.
 // Les fichiers vidéo sont dans Vercel Blob (services/mediatheque.js, scripts/mediatheque-envoyer.js) :
 // aucune adresse de fichier dans le dépôt, qui est public.
@@ -55,6 +55,8 @@ const VIDEOS = [
   { code: 'CAP-08', titre: 'Citron, eau, savon : la règle du pH', texte: '« Seuls les acides brûlent » : vrai ou faux ?', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '1:02' },
   { code: 'CAP-09', titre: 'Du pétrole brut au carburant', texte: 'La tour qui trie les molécules.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 1re', prix: 10000, acces: 'P', duree: '0:58' },
   { code: 'TUT-PLT-02', titre: 'Créer son compte selon son statut', texte: 'Élève, enseignant ou inspecteur, en deux minutes.', cycle: '', discipline: 'EduWeb', cours: 'un cours', prix: 0, acces: 'P', duree: '1:54' },
+  // Nouvelle version (voix ElevenLabs, aucune date à l'écran), validée par l'utilisateur le 1er janvier 2027
+  { code: 'TUT-PLT-03', titre: 'S’inscrire aux Jeux par niveau', texte: 'Choisis ton niveau et participe.', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'P', duree: '1:30', cta: 'participer' },
   { code: 'TUT-TP-01', titre: 'Le microscope et l’eau potable', texte: 'Le TP du CE1, pas à pas, pour l’enseignant.', cycle: '0', discipline: 'Sciences', cours: 'Cours du CE1', prix: 15000, acces: 'P', duree: '7:27' },
   { code: 'TUT-TP-02', titre: 'Distillation fractionnée de trois corps purs', texte: 'Le TP, geste après geste.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 1re', prix: 10000, acces: 'P', duree: '3:56' },
   { code: 'TUT-TP-03', titre: 'De la roche au lingot', texte: 'L’exploitation d’un gisement d’or.', cycle: '2', discipline: 'SVT', cours: 'SVT Terminale D', prix: 10000, acces: 'P', duree: '5:33' },

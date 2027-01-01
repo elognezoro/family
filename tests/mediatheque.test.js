@@ -44,8 +44,8 @@ test('parcours de leçon : chacun à sa date de publication sur les réseaux, à
 });
 
 // Vidéos non conformes supprimées de la médiathèque (fiche, vignette et fichier) le 1er janvier 2027
-// TUT-TP-05 est revenue dans sa nouvelle version ; les autres vidéos à refaire suivront
-const SUPPRIMEES = ['TUT-PLT-01', 'TUT-PLT-03', 'TUT-PLT-04', 'TUT-TP-06', 'TUT-TP-07', 'PUB-PLT-01', 'PUB-PLT-02', 'ANN-01', 'PUB-DIS-01', 'PUB-DIS-02', 'PUB-DIS-03', 'PUB-DIS-04'];
+// TUT-TP-05 et TUT-PLT-03 sont revenues dans leur nouvelle version ; les autres vidéos à refaire suivront
+const SUPPRIMEES = ['TUT-PLT-01', 'TUT-PLT-04', 'TUT-TP-06', 'TUT-TP-07', 'PUB-PLT-01', 'PUB-PLT-02', 'ANN-01', 'PUB-DIS-01', 'PUB-DIS-02', 'PUB-DIS-03', 'PUB-DIS-04'];
 
 test('pas de lecteur vide ; carte réservée ou masquée : jamais d’adresse de fichier', () => {
   const l = mt.visibles(d('2027-02-01T00:00:00Z'), MEDIAS);
@@ -69,7 +69,7 @@ test('vidéos non conformes supprimées : ni fiche, ni vignette', () => {
     assert.ok(!data.VIDEOS.some((v) => v.code === c), c + ' : fiche supprimée');
     assert.ok(!fs.existsSync(path.join(__dirname, '..', 'public', 'images', 'mediatheque', c + '.webp')), c + ' : vignette supprimée');
   }
-  assert.equal(data.VIDEOS.length, 24, '22 vidéos conformes, TUT-TP-05 refaite et la vidéo des jeux');
+  assert.equal(data.VIDEOS.length, 25, '22 vidéos conformes, TUT-TP-05 et TUT-PLT-03 refaites, la vidéo des jeux');
   data.VIDEOS.forEach((v) => assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', 'images', 'mediatheque', v.code + '.webp')), v.code + ' : vignette présente'));
 });
 
@@ -153,3 +153,14 @@ test('compteur de visionnage : une vue par vidéo publique et parue, pas deux fo
   assert.deepEqual(await mt.vues(prisma), { 'CAP-01': 3 });
 });
 
+
+test('accueil : bandeau de la médiathèque, avec des vidéos publiques déjà parues', () => {
+  const a = mt.apercuAccueil(d('2027-01-01T18:00:00Z'));
+  assert.equal(a.videos.length, 3);
+  assert.ok(a.videos.every((v) => !v.code.startsWith('PUB-LEC')), 'aucun parcours avant sa date');
+  assert.ok(a.videos.every((v) => data.VIDEOS.find((x) => x.code === v.code && x.acces === 'P' && !x.masque)));
+  assert.equal(mt.apercuAccueil(d('2027-01-21T12:00:00Z')).videos[0].code, 'PUB-LEC-04', 'la leçon de PC 3e en tête dès sa parution');
+  const vue = require('fs').readFileSync(path.join(__dirname, '..', 'views', 'index.ejs'), 'utf8');
+  assert.match(vue, /href="\/mediatheque" class="btn btn--amber btn--lg">🎬 Médiathèque/, 'bouton dans le haut de l’accueil');
+  assert.match(vue, /<section class="mt-accueil"/, 'bandeau sous le haut de page');
+});

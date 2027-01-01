@@ -134,9 +134,22 @@ async function compterVue(prisma, { code, ip, maintenant = new Date(), lesMedias
   return true;
 }
 
+// Aperçu de la médiathèque pour la page d'accueil (demande de l'utilisateur, 1er janvier 2027) :
+// vidéos publiques parues, d'après le catalogue seul (l'accueil n'attend jamais le stockage).
+const APERCU_ACCUEIL = ['PUB-LEC-04', 'TUT-TP-02', 'CAP-04', 'CAP-09', 'TUT-TP-01', 'CAP-05'];
+function apercuAccueil(maintenant = new Date(), nombre = 3) {
+  const liste = data.VIDEOS.filter((v) => v.acces === 'P' && !v.masque && parue(v, maintenant));
+  const choisies = APERCU_ACCUEIL.map((c) => liste.find((v) => v.code === c)).filter(Boolean);
+  for (const v of liste) if (choisies.length < nombre && !choisies.includes(v)) choisies.push(v);
+  return {
+    total: liste.length,
+    videos: choisies.slice(0, nombre).map((v) => ({ code: v.code, titre: v.titre, vignette: vignette(v.code), duree: v.duree })),
+  };
+}
+
 const libelleVues = (n) => `${(n || 0).toLocaleString('fr-FR').replace(/\s/g, '\u00a0')}\u00a0vue${(n || 0) > 1 ? 's' : ''}`;
 
 module.exports = {
   visibles, rubriques, aLaUne, disciplines, fcfa, medias, lireListe, viderCache, PREFIXE_BLOB,
-  vues, compterVue, libelleVues, CLE_VUES,
+  vues, compterVue, libelleVues, CLE_VUES, apercuAccueil,
 };

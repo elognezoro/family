@@ -5,6 +5,7 @@ const { countries } = require('../data/countries');
 const disciplinesData = require('../data/disciplines');
 const APP = require('../config/app');
 const elections = require('../services/elections');
+const mediatheque = require('../services/mediatheque');
 
 // Mélange Fisher-Yates (sélection aléatoire des coachs en vedette)
 function shuffle(arr) {
@@ -85,6 +86,7 @@ router.get('/', async (req, res) => {
   res.render('index', {
     title: 'EduWeb — Apprendre • Progresser • Réussir ensemble',
     election,
+    mediatheque: mediatheque.apercuAccueil(new Date()),
     bodyClass: 'page-home',
     livres,
     flagCodes,
