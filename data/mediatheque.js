@@ -21,7 +21,7 @@
 // commentées par une voix (la sienne, ElevenLabs ou toute autre) figurent dans la médiathèque. Les vidéos
 // non conformes ont été supprimées de la médiathèque (fiche et fichier) le 1er janvier 2027, à sa demande :
 // TUT-PLT-01, TUT-PLT-03, TUT-PLT-04, TUT-TP-05, TUT-TP-06, TUT-TP-07 (les vidéos à refaire reviennent
-// dans leur nouvelle version, validée par l'utilisateur : TUT-TP-05, TUT-PLT-03 et TUT-PLT-01 le 1er janvier 2027), PUB-PLT-01, PUB-PLT-02, PUB-DIS-01 à 04, ANN-01. La vidéo des jeux (ANN-02)
+// dans leur nouvelle version, validée par l'utilisateur : TUT-TP-05, TUT-PLT-03, TUT-PLT-01, TUT-TP-06 et TUT-TP-07 le 1er janvier 2027), PUB-PLT-01, PUB-PLT-02, PUB-DIS-01 à 04, ANN-01. La vidéo des jeux (ANN-02)
 // est gardée à sa demande. Les fichiers du PC et du Drive ne sont pas concernés.
 // Les fichiers vidéo sont dans Vercel Blob (services/mediatheque.js, scripts/mediatheque-envoyer.js) :
 // aucune adresse de fichier dans le dépôt, qui est public.
@@ -65,6 +65,9 @@ const VIDEOS = [
   { code: 'TUT-TP-04', titre: 'Le dosage pH-métrique', texte: 'Le TP complet, de la burette à la courbe.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie Terminale', prix: 10000, acces: 'P', duree: '7:39' },
   // Nouvelle version (voix de l'auteur), validée par l'utilisateur le 1er janvier 2027
   { code: 'TUT-TP-05', titre: 'Acide chlorhydrique et zinc', texte: 'Un gaz qui s’arrête : mesure son volume.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '2:55' },
+  // Nouvelles versions validées par l'utilisateur le 1er janvier 2027 (Lune : phases corrigées)
+  { code: 'TUT-TP-06', titre: 'L’électrolyse de l’eau', texte: 'Deux gaz, un rapport de deux.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '2:55' },
+  { code: 'TUT-TP-07', titre: 'Phases de la Lune et éclipses', texte: 'Observe la Lune depuis la Terre.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 4e', prix: 5000, acces: 'P', duree: '4:40' },
   // Gardée à la demande de l'utilisateur (« La vidéo des jeux de janvier est importante. La garder. »).
   // Calendrier des tests et jeux de janvier à juin 2027 (dernier rendez-vous : samedi 5 juin, jusqu'à 23 h 59 GMT)
   { code: 'ANN-02', titre: 'Tests et jeux : le calendrier 2027', texte: 'Les Mercredis de Shaz’ (CE1 à CM2) et #SamediGital (6e à Terminale), de janvier à juin.', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'P', duree: '1:29', cta: 'participer', retireLe: '2027-06-06T00:00:00Z' },
