@@ -18,10 +18,12 @@ data.VIDEOS.forEach((v) => { if (!['CAP-07', 'CAP-08'].includes(v.code)) MEDIAS[
 const codes = (liste) => liste.map((v) => v.code);
 const d = (iso) => new Date(iso);
 
-test('catalogue : les vidéos écartées n’y sont pas, l’atelier reste fermé', () => {
+test('catalogue : l’atelier reste fermé, les tests et jeux disparaissent après leur dernier rendez-vous', () => {
   const tous = codes(data.VIDEOS);
-  assert.ok(!tous.includes('TUT-TP-03'), 'De la roche au lingot : pas de film complet');
-  assert.ok(!tous.includes('ANN-02'), 'Jeux de janvier : pas de fichier');
+  assert.ok(tous.includes('TUT-TP-03') && tous.includes('ANN-02'));
+  const jeux = (quand) => codes(mt.visibles(d(quand), MEDIAS)).includes('ANN-02');
+  assert.equal(jeux('2027-06-05T23:59:00Z'), true, 'samedi 5 juin : dernier rendez-vous');
+  assert.equal(jeux('2027-06-06T00:00:00Z'), false, 'calendrier passé : la fiche n’est plus affichée');
   assert.equal(data.VIDEOS.find((v) => v.code === 'TUT-PLT-04').acces, 'R');
   assert.equal(new Set(tous).size, tous.length, 'codes uniques');
   data.VIDEOS.forEach((v) => assert.ok(data.RUBRIQUES.some((r) => v.code.startsWith(r.prefixe + '-')), v.code + ' sans rubrique'));

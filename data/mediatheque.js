@@ -13,7 +13,8 @@
 //
 // Champs : code, titre, texte, cycle ('0' primaire, '1' 6e-3e, '2' 2nde-Tle, '' sans cycle),
 // discipline, cours (cours à acheter, « un cours » si général, '' si aucun), prix (FCFA, abonnement
-// annuel), acces ('P' public, 'R' réservé aux élèves-professeurs), duree, publieLe (ISO, facultatif).
+// annuel), acces ('P' public, 'R' réservé aux élèves-professeurs), duree, publieLe (ISO, facultatif : parution),
+// retireLe (ISO, facultatif : retrait, pour une annonce datée qui deviendrait fausse).
 // Les fichiers vidéo sont dans Vercel Blob (services/mediatheque.js, scripts/mediatheque-envoyer.js) :
 // aucune adresse de fichier dans le dépôt, qui est public.
 
@@ -42,9 +43,8 @@ const VIDEOS = [
   { code: 'CAP-04', titre: 'Décanter, filtrer, distiller', texte: 'Retrouver de l’eau pure, en trois gestes.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 5e', prix: 5000, acces: 'P', duree: '0:50' },
   { code: 'CAP-05', titre: 'Pourquoi ton ombre s’allonge-t-elle ?', texte: 'Du midi au soir, suis l’ombre d’un poteau.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 4e', prix: 5000, acces: 'P', duree: '0:55' },
   { code: 'CAP-06', titre: 'Chaleur et vitesse de réaction', texte: 'Plus vite, mais pas plus de produit.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie Terminale', prix: 10000, acces: 'P', duree: '0:52' },
-  // CAP-07 et CAP-08 : en attente de leurs versions complètes (avec Pasteur) ; n'apparaissent pas sans fichier
-  { code: 'CAP-07', titre: 'Assise dans le gbaka, Awa est-elle immobile ?', texte: 'Tout dépend du référentiel.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 2nde C', prix: 10000, acces: 'P', duree: '' },
-  { code: 'CAP-08', titre: 'Citron, eau, savon : la règle du pH', texte: '« Seuls les acides brûlent » : vrai ou faux ?', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '' },
+  { code: 'CAP-07', titre: 'Assise dans le gbaka, Awa est-elle immobile ?', texte: 'Tout dépend du référentiel.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 2nde C', prix: 10000, acces: 'P', duree: '0:54' },
+  { code: 'CAP-08', titre: 'Citron, eau, savon : la règle du pH', texte: '« Seuls les acides brûlent » : vrai ou faux ?', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '1:02' },
   { code: 'CAP-09', titre: 'Du pétrole brut au carburant', texte: 'La tour qui trie les molécules.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 1re', prix: 10000, acces: 'P', duree: '0:58' },
   { code: 'PUB-DIS-01', titre: 'Bienvenue en philo', texte: 'Ta première leçon de philosophie, sans peur.', cycle: '2', discipline: 'Philosophie', cours: 'Philosophie Terminale A', prix: 10000, acces: 'P', duree: '1:01' },
   { code: 'PUB-DIS-02', titre: 'La philo, pas à pas', texte: 'La dissertation, de l’introduction à la conclusion.', cycle: '2', discipline: 'Philosophie', cours: 'Philosophie Terminale A', prix: 10000, acces: 'P', duree: '1:10' },
@@ -58,11 +58,14 @@ const VIDEOS = [
   { code: 'TUT-PLT-04', titre: 'L’atelier : correction par les pairs', texte: 'Pour les élèves-professeurs.', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'R', duree: '9:21' },
   { code: 'TUT-TP-01', titre: 'Le microscope et l’eau potable', texte: 'Le TP du CE1, pas à pas, pour l’enseignant.', cycle: '0', discipline: 'Sciences', cours: 'Cours du CE1', prix: 15000, acces: 'P', duree: '7:27' },
   { code: 'TUT-TP-02', titre: 'Distillation fractionnée de trois corps purs', texte: 'Le TP, geste après geste.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 1re', prix: 10000, acces: 'P', duree: '3:56' },
+  { code: 'TUT-TP-03', titre: 'De la roche au lingot', texte: 'L’exploitation d’un gisement d’or.', cycle: '2', discipline: 'SVT', cours: 'SVT Terminale D', prix: 10000, acces: 'P', duree: '5:33' },
   { code: 'TUT-TP-04', titre: 'Le dosage pH-métrique', texte: 'Le TP complet, de la burette à la courbe.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie Terminale', prix: 10000, acces: 'P', duree: '7:39' },
   { code: 'TUT-TP-05', titre: 'Acide chlorhydrique et zinc', texte: 'Un gaz qui s’arrête : mesure son volume.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '2:26' },
   { code: 'TUT-TP-06', titre: 'L’électrolyse de l’eau', texte: 'Deux gaz, un rapport de deux.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '2:34' },
   { code: 'TUT-TP-07', titre: 'Phases de la Lune et éclipses', texte: 'Observe la Lune depuis la Terre.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 4e', prix: 5000, acces: 'P', duree: '4:47' },
   { code: 'ANN-01', titre: 'Nos vœux pour 2027', texte: 'Offrez le savoir cette année.', cycle: '', discipline: 'EduWeb', cours: 'un cours', prix: 0, acces: 'P', duree: '0:24' },
+  // Calendrier des tests et jeux de janvier à juin 2027 (dernier rendez-vous : samedi 5 juin, jusqu'à 23 h 59 GMT)
+  { code: 'ANN-02', titre: 'Tests et jeux : le calendrier 2027', texte: 'Les Mercredis de Shaz’ (CE1 à CM2) et #SamediGital (6e à Terminale), de janvier à juin.', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'P', duree: '1:29', cta: 'participer', retireLe: '2027-06-06T00:00:00Z' },
 ];
 
 // Vidéo mise en avant en haut de page : la première publiée de cette liste

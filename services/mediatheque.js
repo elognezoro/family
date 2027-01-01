@@ -47,7 +47,8 @@ async function medias(maintenant = Date.now()) {
 }
 const viderCache = () => { cache = { le: 0, medias: null }; };
 
-const parue = (v, maintenant) => !v.publieLe || new Date(v.publieLe) <= maintenant;
+// Parue et pas encore retirée (une annonce datée disparaît une fois ses dates passées)
+const parue = (v, maintenant) => (!v.publieLe || new Date(v.publieLe) <= maintenant) && (!v.retireLe || maintenant < new Date(v.retireLe));
 const vignette = (code) => `/images/mediatheque/${code}.webp`;
 
 // Vidéos visibles, dans l'ordre du catalogue, avec leurs fichiers (public seulement)
