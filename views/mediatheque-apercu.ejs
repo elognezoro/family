@@ -1,0 +1,20 @@
+<%# Page d'aperçu pour les robots des applications de partage (WhatsApp, Facebook…) : les balises de
+    l'aperçu tout de suite, d'après le catalogue seul (routes/mediatheque.js). Les visiteurs reçoivent
+    toujours la vraie page. Locals : title, partage. %>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title %></title>
+  <meta name="description" content="<%= partage.description %>">
+<%- include('partials/apercu-lien') %>
+</head>
+<body>
+  <h1><%= partage.titre %></h1>
+  <p><%= partage.description %></p>
+  <% if (partage.image) { %><p><img src="<%= partage.image %>" alt="<%= partage.titre %>" width="640" height="360"></p><% } %>
+  <p><a href="<%= partage.url %>">Regarder sur la médiathèque EduWeb</a></p>
+  <p>© EduWeb – reproduction interdite</p>
+</body>
+</html>

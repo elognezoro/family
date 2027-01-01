@@ -17,8 +17,27 @@ const TITRE = 'Médiathèque — leçons filmées, capsules et TP · EduWeb';
 const baseLiens = (req) => (process.env.VERCEL_ENV === 'preview' && /\.vercel\.app$/i.test(req.hostname || '')
   ? `${req.protocol}://${req.get('host')}` : APP.baseUrl(req));
 
+// Robots des applications de partage : ils lisent les balises de l'aperçu et abandonnent la vignette
+// si la page tarde (WhatsApp la prépare depuis le téléphone qui partage, avec un délai court).
+const ROBOT_APERCU = /facebookexternalhit|facebookcatalog|meta-externalagent|Facebot|WhatsApp|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterest|redditbot|Embedly|Iframely|vkShare|Viber|Snapchat|Mastodon|Bluesky/i;
+
 async function afficher(req, res, demande) {
   const maintenant = new Date();
+  // Robot d'aperçu : balises tout de suite, d'après le catalogue seul (ni base, ni stockage).
+  // Jamais gardée par le cache de Vercel (private) : les visiteurs reçoivent toujours la vraie page.
+  res.vary('User-Agent'); // réponse différente pour les robots d'aperçu
+  if (ROBOT_APERCU.test(req.get('user-agent') || '')) {
+    const a = mt.apercuCatalogue(baseLiens(req), demande, maintenant);
+    if (!a) return false;
+    if (a.rediriger) {
+      res.set('Cache-Control', a.statut === 301 ? 'public, max-age=3600' : 'no-store');
+      res.redirect(a.statut, a.rediriger);
+      return true;
+    }
+    res.set('Cache-Control', 'private, no-cache');
+    res.render('mediatheque-apercu', { layout: false, title: a.titre, partage: a.partage });
+    return true;
+  }
   // Adresse inconnue ou vidéo non parue : réponse tout de suite, sans lire la base ni le stockage
   const d = mt.avantLecture(demande, maintenant);
   const choix = d !== undefined ? d : await (async () => {
@@ -47,7 +66,8 @@ async function afficher(req, res, demande) {
   res.render('mediatheque', {
     title: video ? `${video.titre} — Médiathèque EduWeb` : rubrique ? `${rubrique.titre} — Médiathèque EduWeb` : TITRE,
     bodyClass: 'page-mediatheque',
-    partage: choix.indisponible ? null : mt.partage(base, { video, rubrique, liste, une }),
+    // Vidéo momentanément sans fichier : aperçu d'après le catalogue (le lien partagé garde sa vignette)
+    partage: choix.indisponible ? ((mt.apercuCatalogue(base, demande, maintenant) || {}).partage || null) : mt.partage(base, { video, rubrique, liste, une }),
     baseLiens: base,
     indisponible: choix.indisponible || '',
     rubriques: rubs,

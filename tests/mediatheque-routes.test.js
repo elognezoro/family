@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const express = require('express');
 
 // ─── Base et stockage factices ───
-let lecturesBase = 0, stockageEnPanne = false;
+let lecturesBase = 0, lecturesStockage = 0, stockageEnPanne = false;
 const stub = (mod, exports) => {
   const f = require.resolve(mod);
   require.cache[f] = { id: f, filename: f, loaded: true, exports };
@@ -20,6 +20,7 @@ const data = require('../data/mediatheque');
 data.VIDEOS.push({ code: 'CAP-98', titre: 'Essai futur', texte: 'x', cycle: '2', discipline: 'Physique-Chimie', cours: '', prix: 0, acces: 'P', duree: '1:00', publieLe: '2099-01-01T12:00:00Z' });
 stub('@vercel/blob', {
   list: async () => {
+    lecturesStockage++;
     if (stockageEnPanne) throw new Error('panne simulée');
     return {
       hasMore: false,
@@ -32,9 +33,13 @@ const mt = require('../services/mediatheque');
 let serveur, racine;
 before(async () => {
   const app = express();
-  // Rendu remplacé par les données passées au gabarit (le gabarit est testé dans mediatheque.test.js)
+  app.set('view engine', 'ejs');
+  app.set('views', require('path').join(__dirname, '..', 'views'));
+  // Rendu de la page complète remplacé par ses données (le gabarit est testé dans mediatheque.test.js) ;
+  // la page d'aperçu des robots, sans mise en page, est rendue pour de vrai
   app.use((req, res, next) => {
-    res.render = (vue, l) => res.json({ vue, title: l.title, rubActive: l.rubActive, videoActive: l.videoActive, indisponible: l.indisponible, partage: l.partage, nombre: l.nombre, base: l.baseLiens });
+    const vrai = res.render.bind(res);
+    res.render = (vue, l) => vue === 'mediatheque-apercu' ? vrai(vue, l) : res.json({ vue, title: l.title, rubActive: l.rubActive, videoActive: l.videoActive, indisponible: l.indisponible, partage: l.partage, nombre: l.nombre, base: l.baseLiens });
     next();
   });
   app.use('/mediatheque/vignette', require('../routes/mediatheque-vignette'));
@@ -46,7 +51,7 @@ before(async () => {
 after(() => serveur && serveur.close());
 beforeEach(() => { stockageEnPanne = false; mt.viderCache(); });
 
-const get = (chemin) => fetch(racine + chemin, { redirect: 'manual' });
+const get = (chemin, ua) => fetch(racine + chemin, { redirect: 'manual', headers: ua ? { 'user-agent': ua } : {} });
 
 test('adresse de vidéo : 200, vidéo ouverte, aperçu du lien avec vignette JPEG', async () => {
   const r = await get('/mediatheque/video/cap-01-le-pendule-elastique');
@@ -55,7 +60,7 @@ test('adresse de vidéo : 200, vidéo ouverte, aperçu du lien avec vignette JPE
   assert.equal(j.videoActive, 'CAP-01');
   assert.equal(j.title, 'Le pendule élastique — Médiathèque EduWeb');
   assert.equal(j.partage.url, j.base + '/mediatheque/video/cap-01-le-pendule-elastique');
-  assert.match(j.partage.image, /\/mediatheque\/vignette\/CAP-01\.jpg\?v=\d+$/);
+  assert.match(j.partage.image, /\/mediatheque\/vignette\/CAP-01\.v\d+\.jpg$/);
 });
 
 test('adresse de rubrique : 200, rubrique choisie ; casse corrigée en 301', async () => {
@@ -98,7 +103,11 @@ test('adresses inconnues ou mal encodées : 404 (jamais 500), sans lire la base'
   assert.equal(lecturesBase, avant);
 });
 
-test('vignette JPEG : image en cache, sans cookie', async () => {
+test('vignette JPEG : adresse versionnée gardée longtemps ; ancienne adresse encore servie', async () => {
+  const v = await get('/mediatheque/vignette/CAP-01.v1.jpg');
+  assert.equal(v.status, 200);
+  assert.equal(v.headers.get('content-type'), 'image/jpeg');
+  assert.equal(v.headers.get('cache-control'), 'public, max-age=2592000, s-maxage=31536000, immutable');
   const r = await get('/mediatheque/vignette/CAP-01.jpg?v=1');
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'image/jpeg');
@@ -115,11 +124,45 @@ test('panne du stockage : l’adresse partagée est gardée (503, « momentaném
   assert.equal(v.headers.get('cache-control'), 'no-store');
   const jv = await v.json();
   assert.equal(jv.indisponible, 'video');
-  assert.equal(jv.partage, null, 'pas d’aperçu trompeur');
   mt.viderCache();
   const r = await get('/mediatheque/capsules');
   assert.equal(r.status, 503);
   assert.equal((await r.json()).indisponible, 'rubrique');
   mt.viderCache();
   assert.equal((await get('/mediatheque/video/cap-98-essai-futur')).status, 302, 'même en panne : rien d’une vidéo non parue');
+});
+
+const ROBOTS = {
+  WhatsApp: 'WhatsApp/2.24.1.6 A',
+  Facebook: 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+  Telegram: 'TelegramBot (like TwitterBot)',
+};
+test('robots d’aperçu : balises tout de suite, sans lire la base ni le stockage, jamais gardées par le CDN', async () => {
+  for (const [nom, ua] of Object.entries(ROBOTS)) {
+    const avant = [lecturesBase, lecturesStockage];
+    const r = await get('/mediatheque/video/cap-01-le-pendule-elastique', ua);
+    assert.equal(r.status, 200, nom);
+    assert.equal(r.headers.get('cache-control'), 'private, no-cache', nom);
+    const h = await r.text();
+    assert.match(h, /<meta property="og:image" content="[^"]+\/mediatheque\/vignette\/CAP-01\.v\d+\.jpg">/, nom);
+    assert.match(h, /<meta property="og:title" content="Le pendule élastique — Médiathèque EduWeb">/, nom);
+    assert.deepEqual([lecturesBase, lecturesStockage], avant, nom + ' : ni base ni stockage');
+  }
+  const rub = await get('/mediatheque/capsules', ROBOTS.WhatsApp);
+  assert.match(await rub.text(), /og:url" content="[^"]+\/mediatheque\/capsules"/);
+  const accueil = await get('/mediatheque', ROBOTS.Facebook);
+  assert.match(await accueil.text(), /og:image" content="[^"]+\/mediatheque\/vignette\/[A-Z-]+\d{2}\.v\d+\.jpg"/);
+  const futur = await get('/mediatheque/video/cap-98-essai-futur', ROBOTS.WhatsApp);
+  assert.equal(futur.status, 302, 'rien d’une vidéo non parue, même pour un robot');
+  assert.equal((await get('/mediatheque/inconnue', ROBOTS.WhatsApp)).status, 404);
+  // Visiteur : la vraie page
+  const j = await (await get('/mediatheque/video/cap-01-le-pendule-elastique', 'Mozilla/5.0 (Linux; Android 14) Chrome/126')).json();
+  assert.equal(j.videoActive, 'CAP-01');
+});
+
+test('vidéo momentanément sans fichier : la page garde l’aperçu du lien (vignette)', async () => {
+  stockageEnPanne = true;
+  const j = await (await get('/mediatheque/video/cap-01-le-pendule-elastique')).json();
+  assert.equal(j.indisponible, 'video');
+  assert.match(j.partage.image, /CAP-01\.v\d+\.jpg$/);
 });

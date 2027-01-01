@@ -255,7 +255,7 @@ test('aperçu du lien partagé : titre, description, vignette JPEG et adresse ab
   const v = mt.partage(base, { video: l.find((x) => x.code === 'TUT-TP-06'), liste: l });
   assert.equal(v.url, base + '/mediatheque/video/tut-tp-06-l-electrolyse-de-l-eau');
   assert.equal(v.titre, 'L’électrolyse de l’eau — Médiathèque EduWeb');
-  assert.equal(v.image, base + '/mediatheque/vignette/TUT-TP-06.jpg?v=3');
+  assert.equal(v.image, base + '/mediatheque/vignette/TUT-TP-06.v3.jpg');
   assert.equal(v.type, 'video.other');
   assert.equal(v.description, 'Deux gaz, un rapport de deux. Vidéo gratuite (2 min 55), à regarder sur la médiathèque EduWeb.');
   const r = mt.partage(base, { rubrique: data.RUBRIQUES.find((x) => x.slug === 'capsules'), liste: l });
@@ -270,7 +270,7 @@ test('aperçu du lien partagé : titre, description, vignette JPEG et adresse ab
   assert.equal(seule.image, '');
   const p = mt.partage(base, { liste: l, une: mt.aLaUne(l) });
   assert.equal(p.url, base + '/mediatheque');
-  assert.match(p.image, /^https:\/\/family\.eduweb\.ci\/mediatheque\/vignette\/[A-Z-]+\d{2}\.jpg\?v=\d+$/);
+  assert.match(p.image, /^https:\/\/family\.eduweb\.ci\/mediatheque\/vignette\/[A-Z-]+\d{2}\.v\d+\.jpg$/);
   [v, r, p].forEach((x) => assert.doesNotMatch(JSON.stringify(x), /intelligence artificielle|\bIA\b|drive\.google/i));
 });
 
@@ -332,4 +332,46 @@ test('rubrique dont les cartes visibles sont réservées : son lien de partage m
     const p = mt.partage('https://x', { rubrique: data.RUBRIQUES.find((r) => r.prefixe === 'PUB-DIS'), liste: l });
     assert.doesNotMatch(p.description, /gratuitement|Essai réservé/);
   } finally { data.VIDEOS.pop(); }
+});
+
+// Aperçus de liens : vignettes JPEG préparées à l'avance (scripts/mediatheque-vignettes-apercu.js)
+test('vignette d’aperçu préparée pour chaque vidéo, identique à sa vignette (à refaire après un remplacement)', async () => {
+  const sharp = require('sharp');
+  const dossier = path.join(__dirname, '..', 'public', 'images', 'mediatheque');
+  const petit = (f) => sharp(f).flatten({ background: '#ffffff' }).resize(32, 18, { fit: 'fill' }).greyscale().raw().toBuffer();
+  for (const v of data.VIDEOS) {
+    const jpg = path.join(dossier, 'apercu', v.code + '.jpg');
+    assert.ok(fs.existsSync(jpg), v.code + ' : node scripts/mediatheque-vignettes-apercu.js');
+    const m = await sharp(jpg).metadata();
+    assert.deepEqual([m.format, m.width, m.height], ['jpeg', 640, 360], v.code);
+    assert.ok(fs.statSync(jpg).size < 200 * 1024, v.code + ' : moins de 200 Ko (WhatsApp)');
+    const [a, b] = await Promise.all([petit(jpg), petit(path.join(dossier, v.code + '.webp'))]);
+    const ecart = a.reduce((t, x, i) => t + Math.abs(x - b[i]), 0) / a.length;
+    assert.ok(ecart < 8, v.code + ' : aperçu différent de la vignette (écart ' + ecart.toFixed(1) + ') — relancer le script');
+  }
+});
+
+test('aperçu d’après le catalogue seul : mêmes règles que la page (rien avant la date)', () => {
+  const base = 'https://family.eduweb.ci', JOUR = d('2027-01-01T15:00:00Z');
+  const v = mt.apercuCatalogue(base, { ref: 'tut-tp-06-l-electrolyse-de-l-eau' }, JOUR);
+  assert.equal(v.titre, 'L’électrolyse de l’eau — Médiathèque EduWeb');
+  assert.equal(v.partage.image, base + '/mediatheque/vignette/TUT-TP-06.v3.jpg');
+  assert.deepEqual(mt.apercuCatalogue(base, { ref: 'tut-tp-06' }, JOUR), { rediriger: '/mediatheque/video/tut-tp-06-l-electrolyse-de-l-eau', statut: 301 });
+  assert.deepEqual(mt.apercuCatalogue(base, { ref: 'pub-lec-05-im-restaurant' }, JOUR), { rediriger: '/mediatheque', statut: 302 });
+  assert.equal(mt.apercuCatalogue(base, { ref: 'pub-lec-05-im-restaurant' }, d('2027-01-30T12:00:00Z')).partage.url, base + '/mediatheque/video/pub-lec-05-im-restaurant');
+  assert.equal(mt.apercuCatalogue(base, { rub: 'inconnue' }, JOUR), null);
+  assert.deepEqual(mt.apercuCatalogue(base, { rub: 'lecons-filmees' }, JOUR), { rediriger: '/mediatheque', statut: 302 });
+  assert.equal(mt.apercuCatalogue(base, { rub: 'capsules' }, JOUR).partage.url, base + '/mediatheque/capsules');
+  assert.match(mt.apercuCatalogue(base, {}, JOUR).partage.image, /\/mediatheque\/vignette\/TUT-TP-02\.v1\.jpg$/);
+});
+
+test('page d’aperçu des robots : balises complètes, sans rien d’autre à charger', async () => {
+  const base = 'https://family.eduweb.ci';
+  const a = mt.apercuCatalogue(base, { ref: 'cap-09-du-petrole-brut-au-carburant' }, d('2027-01-01T15:00:00Z'));
+  const h = await ejs.renderFile(path.join(__dirname, '..', 'views', 'mediatheque-apercu.ejs'), { title: a.titre, partage: a.partage });
+  for (const p of ['og:title', 'og:description', 'og:url', 'og:image', 'og:image:secure_url', 'og:image:width', 'og:image:height']) assert.match(h, new RegExp('property="' + p + '" content="[^"]+"'), p);
+  assert.match(h, /<meta name="twitter:image" content="https:\/\/family\.eduweb\.ci\/mediatheque\/vignette\/CAP-09\.v1\.jpg">/);
+  assert.match(h, /<link rel="canonical" href="https:\/\/family\.eduweb\.ci\/mediatheque\/video\/cap-09-du-petrole-brut-au-carburant">/);
+  assert.doesNotMatch(h, /<script|stylesheet|blob\.vercel|\.mp4/, 'ni script, ni style, ni fichier vidéo');
+  assert.ok(h.indexOf('og:image') < 1500, 'balises en tête de page');
 });

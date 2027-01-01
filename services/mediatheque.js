@@ -155,10 +155,12 @@ function avantLecture({ ref, rub } = {}, maintenant = new Date()) {
   return undefined;
 }
 
-// Aperçu du lien (WhatsApp, Facebook…) : titre, description, vignette JPEG et adresse absolues
+// Aperçu du lien (WhatsApp, Facebook…) : titre, description, vignette JPEG et adresse absolues.
+// La version de la vignette est dans le chemin (…/TUT-TP-06.v3.jpg), pas en paramètre : chaque
+// version a son adresse propre, gardée longtemps par le cache, et lue sans détour par les robots.
 const vignetteJpeg = (code) => {
   const v = data.VIDEOS.find((x) => x.code === code);
-  return `${PAGE}/vignette/${code}.jpg?v=${(v && v.vignetteV) || 1}`;
+  return `${PAGE}/vignette/${code}.v${(v && v.vignetteV) || 1}.jpg`;
 };
 // « 2:55 » → « 2 min 55 », « 0:45 » → « 45 s »
 const enMinutes = (duree) => {
@@ -193,18 +195,47 @@ function partage(base, { video, rubrique, liste, une } = {}) {
   };
 }
 
-// Vignette en JPEG pour les aperçus de liens (toutes les applications ne lisent pas le WebP) ;
-// gardée en mémoire par instance. null si la vidéo n'a pas de vignette.
+// Vignette en JPEG pour les aperçus de liens (toutes les applications ne lisent pas le WebP) :
+// fichier préparé à l'avance (scripts/mediatheque-vignettes-apercu.js), lu tel quel ; conversion par
+// sharp seulement à défaut. Gardée en mémoire par instance. null si la vidéo n'a pas de vignette.
+const DOSSIER_VIGNETTES = path.join(__dirname, '..', 'public', 'images', 'mediatheque');
 const jpegs = new Map();
 async function vignetteEnJpeg(code) {
   if (!data.VIDEOS.some((v) => v.code === code)) return null;
   if (jpegs.has(code)) return jpegs.get(code);
-  const source = path.join(__dirname, '..', 'public', 'images', 'mediatheque', code + '.webp');
-  if (!fs.existsSync(source)) return null;
-  const sharp = require('sharp'); // chargement paresseux, comme /api/sante/images
-  const jpeg = await sharp(source).flatten({ background: '#ffffff' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+  const prete = path.join(DOSSIER_VIGNETTES, 'apercu', code + '.jpg');
+  let jpeg = null;
+  if (fs.existsSync(prete)) jpeg = fs.readFileSync(prete);
+  else {
+    const source = path.join(DOSSIER_VIGNETTES, code + '.webp');
+    if (!fs.existsSync(source)) return null;
+    const sharp = require('sharp'); // chargement paresseux, comme /api/sante/images
+    jpeg = await sharp(source).flatten({ background: '#ffffff' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+  }
   jpegs.set(code, jpeg);
   return jpeg;
+}
+
+// Aperçu du lien d'après le catalogue seul, sans lire la base ni le stockage : pour les robots
+// d'aperçu (WhatsApp, Facebook…), qui abandonnent la vignette si la page tarde, et pour une vidéo
+// parue mais momentanément sans fichier. null (404), { rediriger, statut }, ou { titre, partage }.
+function apercuCatalogue(base, { ref, rub } = {}, maintenant = new Date()) {
+  const avant = avantLecture({ ref, rub }, maintenant);
+  if (avant !== undefined) return avant;
+  const liste = data.VIDEOS.filter((v) => attendue(v, maintenant))
+    .map((v) => ({ ...v, adresse: adresseVideo(v), vignette: vignette(v.code) }));
+  if (ref !== undefined) {
+    const v = liste.find((x) => x.code === codeDeReference(ref)); // trouvée : avantLecture l'a vérifié
+    if (`${PAGE}/video/${ref}` !== v.adresse) return { rediriger: v.adresse, statut: 301 };
+    return { titre: `${v.titre} — Médiathèque EduWeb`, partage: partage(base, { video: v }) };
+  }
+  if (rub !== undefined) {
+    const r = data.RUBRIQUES.find((x) => x.slug === String(rub).toLowerCase());
+    if (!liste.some((v) => v.code.startsWith(r.prefixe + '-'))) return { rediriger: PAGE, statut: 302 };
+    if (rub !== r.slug) return { rediriger: adresseRubrique(r), statut: 301 };
+    return { titre: `${r.titre} — Médiathèque EduWeb`, partage: partage(base, { rubrique: r, liste }) };
+  }
+  return { titre: 'Médiathèque EduWeb : leçons filmées, capsules et TP', partage: partage(base, { liste, une: aLaUne(liste) }) };
 }
 
 function aLaUne(liste) {
@@ -278,4 +309,5 @@ module.exports = {
   visibles, rubriques, aLaUne, disciplines, fcfa, medias, lireListe, viderCache, PREFIXE_BLOB,
   vues, compterVue, libelleVues, CLE_VUES, apercuAccueil,
   slug, adresseVideo, adresseRubrique, codeDeReference, cible, avantLecture, partage, vignetteEnJpeg, vignette,
+  vignetteJpeg, apercuCatalogue,
 };
