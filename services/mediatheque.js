@@ -77,4 +77,45 @@ const disciplines = (liste) => [...new Set(liste.map((v) => v.discipline))]
 
 const fcfa = (n) => n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0') + '\u00a0FCFA';
 
-module.exports = { visibles, rubriques, aLaUne, disciplines, fcfa, medias, lireListe, viderCache, PREFIXE_BLOB };
+// ─── Compteur de visionnage (demande de l'utilisateur, 1er janvier 2027) ───
+// Une ligne de SiteStat par vidéo, d'identifiant « video:<CODE> », dont « visits » compte les
+// visionnages : aucune table nouvelle, donc aucune migration (les autres lignes de SiteStat sont
+// lues une à une par leur identifiant, jamais en liste). Une vue est comptée quand la lecture a
+// réellement commencé (3 secondes) ; un même navigateur ne recompte pas la même vidéo avant 6 heures,
+// et une même connexion pas avant 10 minutes.
+const CLE_VUES = 'video:';
+const DELAI_CONNEXION = 10 * 60 * 1000;
+const dernieresVues = new Map(); // « ip|code » → instant de la dernière vue comptée (par instance)
+
+async function vues(prisma) {
+  try {
+    const lignes = await prisma.siteStat.findMany({ where: { id: { startsWith: CLE_VUES } }, select: { id: true, visits: true } });
+    return Object.fromEntries(lignes.map((l) => [l.id.slice(CLE_VUES.length), l.visits]));
+  } catch (e) {
+    console.warn('[mediatheque] compteurs indisponibles :', e.message);
+    return {};
+  }
+}
+
+// Compte une vue si la vidéo est visible et ouverte au public ; renvoie true si elle est comptée
+async function compterVue(prisma, { code, ip, maintenant = new Date(), lesMedias }) {
+  const v = visibles(maintenant, lesMedias).find((x) => x.code === code && x.acces === 'P');
+  if (!v) return false;
+  const cle = (ip || '?') + '|' + code, t = maintenant.getTime();
+  if (t - (dernieresVues.get(cle) || 0) < DELAI_CONNEXION) return false;
+  dernieresVues.set(cle, t);
+  if (dernieresVues.size > 50000) dernieresVues.clear(); // garde-fou mémoire
+  await prisma.siteStat.upsert({
+    where: { id: CLE_VUES + code },
+    create: { id: CLE_VUES + code, visits: 1 },
+    update: { visits: { increment: 1 } },
+  });
+  return true;
+}
+
+const libelleVues = (n) => `${(n || 0).toLocaleString('fr-FR').replace(/\s/g, '\u00a0')}\u00a0vue${(n || 0) > 1 ? 's' : ''}`;
+
+module.exports = {
+  visibles, rubriques, aLaUne, disciplines, fcfa, medias, lireListe, viderCache, PREFIXE_BLOB,
+  vues, compterVue, libelleVues, CLE_VUES,
+};

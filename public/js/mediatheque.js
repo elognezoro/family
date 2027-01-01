@@ -53,6 +53,7 @@
   }
   function ouvrir(x) {
     cur = x;
+    compteePourCetteOuverture = false;
     var src = x.a === 'P' ? ((window.innerWidth < window.innerHeight && x.v) || x.h || x.v) : '';
     $('mtFin').hidden = true;
     vid.hidden = !src;
@@ -73,6 +74,25 @@
   dlg.addEventListener('close', function () { vid.pause(); vid.removeAttribute('src'); vid.load(); });
   // Clic sur le fond : fermeture
   dlg.addEventListener('click', function (e) { if (e.target === dlg) fermer(); });
+  // ─── Compteur de visionnage : une vue quand la lecture a vraiment commencé (3 s) ───
+  // Même vidéo, même navigateur : pas de nouvelle vue avant 6 heures (le serveur filtre aussi).
+  var compteePourCetteOuverture = false;
+  var libelle = function (n) { return n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0') + '\u00a0vue' + (n > 1 ? 's' : ''); };
+  function lire(cle) { try { return Number(localStorage.getItem(cle)) || 0; } catch (e) { return 0; } }
+  function garder(cle, v) { try { localStorage.setItem(cle, String(v)); } catch (e) { /* navigation privée */ } }
+  vid.addEventListener('timeupdate', function () {
+    if (!cur || cur.a !== 'P' || compteePourCetteOuverture) return;
+    if (vid.currentTime < Math.min(3, (vid.duration || 3) - 0.5)) return;
+    compteePourCetteOuverture = true;
+    var cle = 'mtVue:' + cur.c;
+    if (Date.now() - lire(cle) < 6 * 3600 * 1000) return;
+    garder(cle, Date.now());
+    var corps = new URLSearchParams({ code: cur.c });
+    var envoye = navigator.sendBeacon && navigator.sendBeacon('/mediatheque/vue', corps);
+    if (!envoye && window.fetch) fetch('/mediatheque/vue', { method: 'POST', body: corps, keepalive: true }).catch(function () {});
+    cur.n = (cur.n || 0) + 1;
+    document.querySelectorAll('[data-vues="' + cur.c + '"]').forEach(function (el) { el.lastChild.textContent = ' ' + libelle(cur.n); });
+  });
   // Pas de menu « Enregistrer la vidéo sous… »
   vid.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   vid.addEventListener('ended', function () {

@@ -1,7 +1,7 @@
 <%# Médiathèque EduWeb (routes/mediatheque.js), d'après la maquette validée le 1er janvier 2027.
     Locals : rubriques [{ prefixe, titre, intro, videos }], une { video, image } ou null, disciplines,
     nombre, lecteur (JSON des vidéos visibles), tarifs { primaire, cycle1, cycle2 }, eschool { inscription,
-    connexion }, fcfa(). Vidéos ouvertes à tous ; TP interactifs réservés aux abonnés (jamais de lien vers
+    connexion }, fcfa(), libelleVues() (compteur de visionnage, v.vues). Vidéos ouvertes à tous ; TP interactifs réservés aux abonnés (jamais de lien vers
     un TP) ; pas de bouton de téléchargement. %>
 <%
   function coursCta(v, classe) {
@@ -65,6 +65,7 @@
                 <div class="mt-carte__co">
                   <small><%= v.cours && v.cours !== 'un cours' ? v.cours : r.titre %></small>
                   <h3><%= v.titre %></h3>
+                  <% if (ouverte) { %><span class="mt-vues" data-vues="<%= v.code %>" data-n="<%= v.vues %>"><span aria-hidden="true">👁</span> <%= libelleVues(v.vues) %></span><% } %>
                   <p><%= v.texte %></p>
                   <% if (v.code.indexOf('TUT-TP-') === 0) { %><span class="mt-res">🔒 Le TP à faire est réservé aux abonnés</span><% } %>
                   <% if (v.prix) { %><span class="mt-prix"><b><%= fcfa(v.prix) %></b> · abonnement annuel</span><% } %>

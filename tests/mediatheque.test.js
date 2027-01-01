@@ -70,11 +70,11 @@ test('vidéo à la une : la leçon de PC 3e dès sa parution, sinon « Le labo d
 });
 
 function rendre(quand) {
-  const liste = mt.visibles(d(quand), MEDIAS);
+  const liste = mt.visibles(d(quand), MEDIAS).map((v) => ({ ...v, vues: v.code === 'CAP-01' ? 1234 : v.code === 'CAP-02' ? 1 : 0 }));
   const lecteur = liste.map((v) => ({ c: v.code, t: v.titre, p: v.texte, y: v.cycle, d: v.discipline, co: v.cours, px: v.prix, a: v.acces, h: v.h, v: v.v, m: v.duree, cta: v.cta || '' }));
   return ejs.renderFile(path.join(__dirname, '..', 'views', 'mediatheque.ejs'), {
     rubriques: mt.rubriques(liste), une: mt.aLaUne(liste), disciplines: mt.disciplines(liste), nombre: liste.length,
-    lecteur: JSON.stringify(lecteur).replace(/</g, '\\u003c'), tarifs: data.TARIFS, eschool: data.ESCHOOL, fcfa: mt.fcfa, v: () => 'test',
+    lecteur: JSON.stringify(lecteur).replace(/</g, '\\u003c'), tarifs: data.TARIFS, eschool: data.ESCHOOL, fcfa: mt.fcfa, libelleVues: mt.libelleVues, v: () => 'test',
   });
 }
 
@@ -101,4 +101,32 @@ test('page : rien d’un parcours de leçon avant sa date, pas même son adresse
   assert.match(apres, /PUB-LEC-01_H-x\.mp4/);
   assert.match(apres, /<h2 class="mt-rub">Leçons filmées<\/h2>/);
   assert.doesNotMatch(apres, /PUB-LEC-0[2-8]/);
+});
+
+test('compteur de visionnage : affiché sur chaque vidéo publique, pas sur la carte fermée', async () => {
+  const h = await rendre('2027-01-01T15:00:00Z');
+  assert.match(h, /data-vues="CAP-01" data-n="1234"><span aria-hidden="true">👁<\/span> 1\u00a0234\u00a0vues</);
+  assert.match(h, /data-vues="CAP-02" data-n="1"><span aria-hidden="true">👁<\/span> 1\u00a0vue</);
+  assert.match(h, /data-vues="CAP-03" data-n="0"><span aria-hidden="true">👁<\/span> 0\u00a0vue</);
+  assert.doesNotMatch(h, /data-vues="TUT-PLT-04"/);
+});
+
+test('compteur de visionnage : une vue par vidéo publique et parue, pas deux fois de suite par connexion', async () => {
+  const lignes = {};
+  const prisma = { siteStat: {
+    upsert: async ({ where, create, update }) => { lignes[where.id] = lignes[where.id] ? lignes[where.id] + update.visits.increment : create.visits; },
+    findMany: async ({ where }) => Object.entries(lignes).filter(([id]) => id.startsWith(where.id.startsWith)).map(([id, visits]) => ({ id, visits })),
+  } };
+  const quand = d('2027-01-10T09:00:00Z');
+  const vue = (code, ip, maintenant = quand) => mt.compterVue(prisma, { code, ip, maintenant, lesMedias: MEDIAS });
+  assert.equal(await vue('CAP-01', '1.1.1.1'), true);
+  assert.equal(await vue('CAP-01', '1.1.1.1'), false, 'même connexion, aussitôt après');
+  assert.equal(await vue('CAP-01', '2.2.2.2'), true, 'autre connexion');
+  assert.equal(await vue('CAP-01', '1.1.1.1', new Date(quand.getTime() + 11 * 60 * 1000)), true, 'dix minutes plus tard');
+  assert.equal(await vue('TUT-PLT-04', '1.1.1.1'), false, 'atelier réservé : jamais compté');
+  assert.equal(await vue('PUB-LEC-04', '1.1.1.1'), false, 'parcours pas encore paru');
+  assert.equal(await vue('CAP-07', '1.1.1.1'), false, 'vidéo sans fichier');
+  assert.equal(await vue('site', '1.1.1.1'), false, 'code inconnu (la ligne « site » de SiteStat n’est jamais touchée)');
+  assert.deepEqual(lignes, { 'video:CAP-01': 3 });
+  assert.deepEqual(await mt.vues(prisma), { 'CAP-01': 3 });
 });
