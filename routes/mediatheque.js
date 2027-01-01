@@ -33,7 +33,8 @@ router.get('/', async (req, res) => {
 router.post('/vue', async (req, res) => {
   const code = String((req.body && req.body.code) || '').slice(0, 20);
   try {
-    const compte = await mt.compterVue(prisma, { code, ip: req.ip, lesMedias: await mt.medias() });
+    // Liste en cache seulement : le compteur n'attend jamais le stockage
+    const compte = await mt.compterVue(prisma, { code, ip: req.ip, lesMedias: await mt.medias({ attendre: false }) });
     res.status(compte ? 204 : 202).end();
   } catch (e) {
     console.warn('[mediatheque] vue non comptée :', e.message);

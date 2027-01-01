@@ -1965,7 +1965,9 @@ body { animation: pageFade 0.4s ease; }
 /* Liste d'émargement : séparation votants / non-votants */
 .emargement-separateur td { background: var(--bg, #f6f8f6); color: var(--ink-light); font-weight: 700; font-size: .82rem; letter-spacing: .02em; text-transform: uppercase; }
 /* ───────────── Médiathèque EduWeb (/mediatheque) : maquette validée le 1er janvier 2027 ───────────── */
-.mediatheque { padding-bottom: 92px; }
+.mediatheque { padding-bottom: 12px; }
+/* Place du bouton fixe « Crée ton compte et abonne-toi » : sous le pied de page du site, pas sur lui */
+.page-mediatheque .site-footer__bottom { padding-bottom: 88px; }
 .mediatheque .mt-cta { white-space: normal; text-align: center; line-height: 1.25; }
 .mt-eyebrow { display: inline-block; font-weight: 700; color: var(--primary-dark); letter-spacing: .04em; text-transform: uppercase; font-size: .82rem; margin-bottom: 8px; }
 .mt-une { display: grid; grid-template-columns: 1.05fr 1fr; gap: 34px; align-items: center; padding-top: 34px; padding-bottom: 28px; }
@@ -1979,7 +1981,7 @@ body { animation: pageFade 0.4s ease; }
 .mt-lec i::after { content: ""; border: solid transparent; border-width: 12px 0 12px 20px; border-left-color: var(--primary-dark); margin-left: 5px; }
 .mt-filtres { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
 .mt-filtres label { font-weight: 600; font-size: .9rem; }
-.mt-filtres input, .mt-filtres select { display: block; width: 100%; margin-top: 4px; padding: 11px; border: 1.5px solid #a9bfb0; border-radius: 10px; font: inherit; background: #fff; color: inherit; }
+.mt-filtres input, .mt-filtres select { display: block; width: 100%; margin-top: 4px; padding: 11px; border: 1.5px solid #a9bfb0; border-radius: 10px; font: inherit; font-size: 16px; font-weight: 400; background: #fff; color: inherit; }
 .mt-onglets { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 6px; }
 .mt-onglets button { border: 1.5px solid #b9cfc0; background: #fff; border-radius: 99px; padding: 9px 16px; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; min-height: 44px; }
 .mt-onglets button[aria-pressed="true"] { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
@@ -2022,7 +2024,7 @@ body { animation: pageFade 0.4s ease; }
 .mt-choix { background: #fff; color: var(--ink); border-radius: var(--radius-lg); padding: 20px; }
 .mt-choix h3 { font-size: 1.25rem; margin-bottom: 10px; }
 .mt-choix label { font-weight: 600; }
-.mt-choix select { width: 100%; padding: 11px; border: 1.5px solid #a9bfb0; border-radius: 10px; font: inherit; margin: 4px 0 12px; }
+.mt-choix select { width: 100%; padding: 11px; border: 1.5px solid #a9bfb0; border-radius: 10px; font: inherit; font-size: 16px; font-weight: 400; margin: 4px 0 12px; }
 .mt-ds { display: flex; flex-wrap: wrap; gap: 8px; }
 .mt-ds label { border: 1.5px solid #b9cfc0; border-radius: 99px; padding: 8px 13px; cursor: pointer; font-size: .95rem; font-weight: 500; }
 .mt-ds label:has(:checked) { background: var(--primary-light); border-color: var(--primary-dark); font-weight: 600; }
@@ -2040,6 +2042,8 @@ body { animation: pageFade 0.4s ease; }
 .mt-bas .btn { box-shadow: 0 8px 24px rgba(14, 107, 58, .35); padding: 14px 26px; font-size: 1rem; }
 .page-mediatheque .help-fab { bottom: 84px; }
 .mt-dialog { margin: auto; border: 0; border-radius: 18px; padding: 0; width: min(960px, 95vw); max-height: 95vh; background: #fff; color: inherit; overflow: auto; }
+.mt-dialog:not([open]) { display: none; }
+.mt-dialog--secours { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 300; box-shadow: 0 0 0 100vmax rgba(6, 23, 14, .8); }
 .mt-dialog::backdrop { background: rgba(6, 23, 14, .8); }
 .mt-dialog video { display: block; width: 100%; max-height: 62vh; background: #000; }
 .mt-dialog video[hidden] { display: none; }
@@ -2073,3 +2077,5 @@ body { animation: pageFade 0.4s ease; }
   .mt-grille { grid-template-columns: 1fr; }
 }
 .mt-vues { color: #56655a; font-size: .85rem; }
+/* En-tête : un onglet de plus (Médiathèque) ; resserré juste au-dessus du passage au menu hamburger */
+@media (min-width: 1025px) and (max-width: 1120px) { .site-nav { gap: 6px; } .site-nav > a { font-size: .82rem; } .site-nav > .btn--sm { padding: 7px 9px; } }

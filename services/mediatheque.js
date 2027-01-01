@@ -26,24 +26,44 @@ function lireListe(blobs) {
   return medias;
 }
 
-async function medias(maintenant = Date.now()) {
-  if (cache.medias && maintenant - cache.le < DUREE_CACHE) return cache.medias;
-  try {
-    const { list } = require('@vercel/blob');
+// Liste du stockage, bornée à 5 s : le client Blob réessaie longtemps en cas de panne (jusqu'à
+// ~17 min), ce que ni la page ni le compteur ne doivent attendre.
+async function listerStockage() {
+  const { list } = require('@vercel/blob');
+  const lire = async () => {
     const blobs = [];
     let cursor;
     do {
-      const r = await list({ prefix: PREFIXE_BLOB, cursor, limit: 1000 });
+      const r = await list({ prefix: PREFIXE_BLOB, cursor, limit: 1000, abortSignal: AbortSignal.timeout(4000) });
       blobs.push(...r.blobs);
       cursor = r.hasMore ? r.cursor : null;
     } while (cursor);
-    cache = { le: maintenant, medias: lireListe(blobs) };
+    return blobs;
+  };
+  let minuterie;
+  const delai = new Promise((ok, ko) => { minuterie = setTimeout(() => ko(new Error('liste du stockage : délai dépassé')), 5000); });
+  try { return await Promise.race([lire(), delai]); } finally { clearTimeout(minuterie); }
+}
+
+let enCours = null; // un seul rafraîchissement à la fois par instance
+async function rafraichir() {
+  try {
+    cache = { le: Date.now(), medias: lireListe(await listerStockage()) };
   } catch (e) {
     console.warn('[mediatheque] liste du stockage indisponible :', e.message);
-    if (!cache.medias) return {}; // rien de connu : aucune vidéo plutôt qu'un lecteur vide
-    cache.le = maintenant - DUREE_CACHE + 60 * 1000; // nouvel essai dans une minute, avec la dernière liste connue
+    // Nouvel essai dans une minute ; en attendant, la dernière liste connue (ou aucune vidéo plutôt qu'un lecteur vide)
+    cache = { le: Date.now() - DUREE_CACHE + 60 * 1000, medias: cache.medias || {} };
   }
   return cache.medias;
+}
+
+// Fichiers en ligne. Liste fraîche (10 min) : servie telle quelle. Liste périmée : servie tout de
+// suite et rafraîchie en arrière-plan. Aucune liste : attendue (au plus 5 s), sauf si attendre = false.
+async function medias({ attendre = true } = {}) {
+  if (cache.medias && Date.now() - cache.le < DUREE_CACHE) return cache.medias;
+  if (!enCours) enCours = rafraichir().finally(() => { enCours = null; });
+  if (cache.medias) return cache.medias;
+  return attendre ? enCours : {};
 }
 const viderCache = () => { cache = { le: 0, medias: null }; };
 
@@ -83,9 +103,9 @@ const fcfa = (n) => n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0') + '\u00a0
 // visionnages : aucune table nouvelle, donc aucune migration (les autres lignes de SiteStat sont
 // lues une à une par leur identifiant, jamais en liste). Une vue est comptée quand la lecture a
 // réellement commencé (3 secondes) ; un même navigateur ne recompte pas la même vidéo avant 6 heures,
-// et une même connexion pas avant 10 minutes.
+// et une même connexion pas avant 2 minutes.
 const CLE_VUES = 'video:';
-const DELAI_CONNEXION = 10 * 60 * 1000;
+const DELAI_CONNEXION = 2 * 60 * 1000; // court : plusieurs élèves d'un même réseau (école, cybercafé) partagent une adresse
 const dernieresVues = new Map(); // « ip|code » → instant de la dernière vue comptée (par instance)
 
 async function vues(prisma) {

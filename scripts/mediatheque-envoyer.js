@@ -3,9 +3,12 @@
 // - seulement les codes du catalogue ouverts au public et non masqués (data/mediatheque.js) : jamais
 //   l'atelier réservé aux élèves-professeurs ni une vidéo à refaire ;
 // - nom en ligne : eduweb/mediatheque/<CODE>_<H|V>-<suffixe aléatoire>.mp4 (aucun nom d'origine) ;
-// - un fichier déjà en ligne n'est pas renvoyé (--remplacer : nouvel envoi, puis retrait de l'ancien) ;
+// - un fichier déjà en ligne n'est pas renvoyé (--remplacer : nouvel envoi ; la page prend le plus récent) ;
+// - --purger : retire les anciennes versions remplacées depuis plus de 15 min (les serveurs gardent la
+//   liste du stockage 10 min : un retrait immédiat laisserait un lecteur vide sur certaines pages) ;
 // - débit limité (4 Mo/s par défaut, --debit=<Mo/s>) pour ne pas gêner les autres envois du poste.
 // node scripts/mediatheque-envoyer.js <dossier> [--essai] [--remplacer] [--debit=4] [--seulement=CODE,CODE]
+// node scripts/mediatheque-envoyer.js --purger [--essai]
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
@@ -18,6 +21,7 @@ const args = process.argv.slice(2);
 const DOSSIER = args.find((a) => !a.startsWith('--'));
 const ESSAI = args.includes('--essai');
 const REMPLACER = args.includes('--remplacer');
+const PURGER = args.includes('--purger');
 const DEBIT = Number((args.find((a) => a.startsWith('--debit=')) || '--debit=4').split('=')[1]) * 1024 * 1024;
 const SEULEMENT = ((args.find((a) => a.startsWith('--seulement=')) || '').split('=')[1] || '').split(',').filter(Boolean);
 // Jamais une vidéo réservée ou masquée (à refaire, écartée) : son fichier ne part pas dans le stockage
@@ -36,7 +40,20 @@ function limiteur() {
   });
 }
 
+async function purger() {
+  const blobs = [];
+  let cursor;
+  do { const r = await list({ prefix: mt.PREFIXE_BLOB, cursor, limit: 1000 }); blobs.push(...r.blobs); cursor = r.hasMore ? r.cursor : null; } while (cursor);
+  const gardes = new Set(Object.values(mt.lireListe(blobs)).flatMap((m) => Object.values(m)));
+  const limite = Date.now() - 15 * 60 * 1000;
+  const anciens = blobs.filter((b) => !gardes.has(b.url) && new Date(b.uploadedAt).getTime() < limite);
+  anciens.forEach((b) => console.log((ESSAI ? 'à retirer : ' : 'retiré : ') + b.pathname));
+  if (anciens.length && !ESSAI) await del(anciens.map((b) => b.url));
+  console.log(`${anciens.length} ancienne(s) version(s)${ESSAI ? ' à retirer' : ' retirée(s)'}.`);
+}
+
 (async () => {
+  if (PURGER) return purger();
   if (!DOSSIER || !fs.existsSync(DOSSIER)) throw new Error('dossier introuvable : ' + DOSSIER);
   const fichiers = fs.readdirSync(DOSSIER).filter((f) => /^[A-Z]+(?:-[A-Z]+)?-\d{2}_[HV]\.mp4$/.test(f)).sort();
   const enLigne = [];
@@ -56,7 +73,6 @@ function limiteur() {
     const r = await put(`${mt.PREFIXE_BLOB}${code}_${sens}.mp4`, Readable.from(flux), {
       access: 'public', contentType: 'video/mp4', addRandomSuffix: true, multipart: taille > 20 * 1024 * 1024,
     });
-    if (REMPLACER && anciens.length) await del(anciens.map((b) => b.url));
     total += taille; n++;
     console.log(`envoyé : ${f} (${(taille / 1e6).toFixed(1)} Mo, ${((Date.now() - t0) / 1000).toFixed(0)} s) → ${r.pathname}`);
   }

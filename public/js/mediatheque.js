@@ -29,8 +29,11 @@
       });
       sec.hidden = !vus;
     });
-    $('mtNb').textContent = n ? n + (n > 1 ? ' vidéos' : ' vidéo') : '';
-    $('mtVide').hidden = n > 0;
+    $('mtNb').textContent = n ? n + (n > 1 ? ' vidéos' : ' vidéo') : 'Aucune vidéo ne correspond. Essaie un autre mot ou choisis « Tout ».';
+    $('mtVide').hidden = true;
+    // Bloc d'offre : juste après la première rubrique affichée, jamais entre les filtres et les résultats
+    var offre = document.querySelector('.mt-offre'), premiere = document.querySelector('.mt-rubrique:not([hidden])');
+    if (offre) { if (premiere) premiere.after(offre); else $('mtListe').appendChild(offre); }
   }
   ['mtQ', 'mtCycle', 'mtDisc'].forEach(function (id) { $(id).addEventListener('input', appliquer); });
   document.querySelectorAll('#mtOnglets button').forEach(function (b) {
@@ -56,15 +59,29 @@
     compteePourCetteOuverture = false;
     var src = x.a === 'P' ? ((window.innerWidth < window.innerHeight && x.v) || x.h || x.v) : '';
     $('mtFin').hidden = true;
+    essaiSecours = false;
     vid.hidden = !src;
     if (src) { vid.src = src; } else { vid.removeAttribute('src'); }
     $('mtDt').textContent = x.t;
     $('mtDp').textContent = x.a === 'R' ? 'Cette vidéo est réservée aux élèves-professeurs inscrits à la formation.' : x.p;
     $('mtDa').innerHTML = res(x) + prix(x) + cta(x) + (x.co ? '<a class="btn btn--ghost" href="#abo" data-fermer>Choisir plusieurs cours</a>' : '');
-    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    if (dlg.showModal) dlg.showModal(); else { dlg.setAttribute('open', ''); dlg.classList.add('mt-dialog--secours'); }
     if (src) { var p = vid.play(); if (p && p.catch) p.catch(function () {}); }
   }
-  function fermer() { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); }
+  function fermer() {
+    if (dlg.close) { dlg.close(); return; }
+    dlg.removeAttribute('open'); dlg.classList.remove('mt-dialog--secours');
+    vid.pause(); vid.removeAttribute('src'); vid.load(); // navigateur sans <dialog> : pas d'événement « close »
+  }
+  // Fichier introuvable ou illisible : l'autre format s'il existe, sinon un message (jamais un lecteur muet)
+  var essaiSecours = false;
+  vid.addEventListener('error', function () {
+    if (!cur || !vid.getAttribute('src')) return;
+    var autre = vid.getAttribute('src') === cur.v ? cur.h : cur.v;
+    if (!essaiSecours && autre) { essaiSecours = true; vid.src = autre; var p = vid.play(); if (p && p.catch) p.catch(function () {}); return; }
+    vid.hidden = true;
+    $('mtDp').textContent = 'Cette vidéo est momentanément indisponible. Recharge la page dans quelques minutes.';
+  });
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button[data-c]');
     if (b && parCode[b.dataset.c]) { ouvrir(parCode[b.dataset.c]); return; }
