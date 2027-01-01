@@ -52,6 +52,7 @@
       <button type="button" class="mt-vue" data-c="<%= une.video.code %>" aria-label="Regarder : <%= une.video.titre %>">
         <img src="<%= une.image %>" alt="" width="1100" height="618">
         <span class="mt-lec"><i></i></span>
+        <span class="mt-une__vues" data-vues="<%= une.video.code %>"><span aria-hidden="true">👁</span> <%= libelleVues(une.video.vues) %></span>
       </button>
     <% } %>
   </section>
@@ -155,6 +156,7 @@
     </div>
     <div class="mt-pied">
       <h2 id="mtDt"></h2>
+      <span class="mt-vues mt-pied__vues" id="mtDv" data-vues="" hidden><span aria-hidden="true">👁</span> </span>
       <p id="mtDp"></p>
       <div class="mt-actions" id="mtDa"></div>
       <div class="mt-partage" id="mtPartage" hidden>

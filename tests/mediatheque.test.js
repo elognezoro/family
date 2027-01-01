@@ -8,6 +8,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
+const fs = require('fs');
 const ejs = require('ejs');
 const data = require('../data/mediatheque');
 const mt = require('../services/mediatheque');
@@ -291,4 +292,20 @@ test('vignette JPEG des aperçus : servie avant la session (sans cookie, gardée
   const montage = src.indexOf("app.use('/mediatheque/vignette', require('./routes/mediatheque-vignette'))");
   assert.ok(montage > 0 && montage < src.indexOf('cookieSession('), 'montée avant cookie-session');
   assert.doesNotMatch(require('fs').readFileSync(path.join(__dirname, '..', 'routes', 'mediatheque.js'), 'utf8'), /router\.get\('\/vignette/);
+});
+
+test('compteur de visionnage partout où une vidéo est montrée : cartes, vidéo à la une, lecteur, accueil', async () => {
+  const quand = '2027-01-01T15:00:00Z';
+  const h = await rendre(quand);
+  // Chaque vidéo publique affichée : une carte avec son compteur
+  mt.visibles(d(quand), MEDIAS).filter((v) => v.acces === 'P').forEach((v) => assert.match(h, new RegExp('class="mt-vues" data-vues="' + v.code + '"'), v.code + ' : compteur sur la carte'));
+  const une = mt.aLaUne(mt.visibles(d(quand), MEDIAS));
+  assert.match(h, new RegExp('class="mt-une__vues" data-vues="' + une.video.code + '"><span aria-hidden="true">👁</span> \\d'), 'vidéo à la une');
+  assert.match(h, /id="mtDv" data-vues="" hidden><span aria-hidden="true">👁<\/span> <\/span>/, 'compteur du lecteur (rempli à l’ouverture)');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8');
+  assert.match(js, /dv\.dataset\.vues = x\.a === 'P' \? x\.c : ''/, 'le lecteur suit le compteur de la vidéo ouverte');
+  const acc = mt.apercuAccueil(d(quand), 3, { 'TUT-TP-02': 12 });
+  assert.equal(acc.videos.find((v) => v.code === 'TUT-TP-02').libelleVues, '12\u00a0vues');
+  acc.videos.filter((v) => v.code !== 'TUT-TP-02').forEach((v) => assert.equal(v.libelleVues, '0\u00a0vue'));
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'views', 'index.ejs'), 'utf8'), /class="mt-accueil__vues"><span aria-hidden="true">👁<\/span> <%= v\.libelleVues %>/);
 });

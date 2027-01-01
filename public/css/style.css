@@ -2089,6 +2089,10 @@ body { animation: pageFade 0.4s ease; }
   .mt-grille { grid-template-columns: 1fr; }
 }
 .mt-vues { color: #56655a; font-size: .85rem; }
+.mt-vues[hidden] { display: none; }
+.mt-pied__vues { display: inline-block; margin-top: 4px; font-size: .92rem; }
+.mt-une__vues { position: absolute; left: 12px; bottom: 12px; background: rgba(0, 0, 0, .72); color: #fff; border-radius: 8px; padding: 4px 10px; font-size: .9rem; font-weight: 600; }
+.mt-accueil__vues { font-size: .78rem; color: #56655a; margin-top: -4px; }
 /* En-tête : un onglet de plus (Médiathèque) ; resserré juste au-dessus du passage au menu hamburger */
 @media (min-width: 1025px) and (max-width: 1120px) { .site-nav { gap: 6px; } .site-nav > a { font-size: .82rem; } .site-nav > .btn--sm { padding: 7px 9px; } }
 /* Accueil : bandeau d'accès à la médiathèque */

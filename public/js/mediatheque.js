@@ -108,6 +108,11 @@
     vid.hidden = !src;
     if (src) { vid.src = src; } else { vid.removeAttribute('src'); }
     $('mtDt').textContent = x.t;
+    // Compteur de visionnage de la vidéo ouverte (mis à jour avec ceux des cartes quand la vue est comptée)
+    var dv = $('mtDv');
+    dv.hidden = x.a !== 'P';
+    dv.dataset.vues = x.a === 'P' ? x.c : '';
+    if (x.a === 'P') dv.lastChild.textContent = ' ' + libelle(x.n || 0);
     $('mtDp').textContent = x.a === 'R' ? 'Cette vidéo est réservée aux élèves-professeurs inscrits à la formation.' : x.p;
     $('mtDa').innerHTML = res(x) + prix(x) + cta(x) + (x.co ? '<a class="btn btn--ghost" href="#abo" data-fermer>Choisir plusieurs cours</a>' : '');
     // Partage : seulement une vidéo ouverte au public, avec son adresse
