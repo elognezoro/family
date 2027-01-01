@@ -221,10 +221,12 @@ test('résultats visibles : public après publication et clôture ; super admin 
   assert.equal(el.bouton(S, d('2026-10-27T10:00:00Z')).phase, 'test');
   const clos = { ...S, reinitialiseLe: d('2026-10-28T16:00:00Z') };
   assert.equal(el.bouton(clos, d('2026-11-15T00:00:00Z'), false), null, 'sans maintien : bouton retiré 10 jours après');
-  // Maintenu en permanence sur demande du super admin, jusqu'à nouvel ordre
-  assert.equal(el.BOUTON_PERMANENT, true);
-  assert.deepEqual(el.bouton(clos, d('2026-12-05T12:00:00Z')), { phase: 'clos', libelle: 'Élection du Président de l’AIDUS : vote clos' });
-  assert.equal(el.bouton({ ...clos, resultatsPublies: true }, d('2027-03-01T00:00:00Z')).libelle, 'Élection du Président de l’AIDUS : les résultats');
+  // Maintien permanent (5 décembre 2026 – 1er janvier 2027), toujours possible par le 3e paramètre
+  assert.equal(el.BOUTON_PERMANENT, false, 'bouton retiré de l’accueil (1er janvier 2027)');
+  assert.equal(el.bouton(clos, d('2027-01-01T12:00:00Z')), null, 'vote clos depuis plus de 10 jours : aucun bouton sur l’accueil');
+  assert.deepEqual(el.bouton(clos, d('2026-12-05T12:00:00Z'), true), { phase: 'clos', libelle: 'Élection du Président de l’AIDUS : vote clos' });
+  assert.equal(el.bouton({ ...clos, resultatsPublies: true }, d('2027-03-01T00:00:00Z'), true).libelle, 'Élection du Président de l’AIDUS : les résultats');
+  assert.equal(el.bouton({ ...clos, debut: d('2027-03-10T09:00:00Z'), fin: d('2027-03-10T16:00:00Z') }, d('2027-03-01T00:00:00Z')).phase, 'attente', 'nouvelles dates de vote : le bouton revient de lui-même');
 });
 
 function page(locals) {
