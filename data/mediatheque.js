@@ -67,8 +67,8 @@ const VIDEOS = [
   // Nouvelle version (voix de l'auteur), validée par l'utilisateur le 1er janvier 2027
   { code: 'TUT-TP-05', titre: 'Acide chlorhydrique et zinc', texte: 'Un gaz qui s’arrête : mesure son volume.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '2:55' },
   // Nouvelles versions validées par l'utilisateur le 1er janvier 2027 (Lune : phases corrigées ;
-  // Électrolyse : version 2 avec la bûchette et la flamme des tests des gaz, nouvelle vignette)
-  { code: 'TUT-TP-06', titre: 'L’électrolyse de l’eau', texte: 'Deux gaz, un rapport de deux.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '2:55', vignetteV: 2 },
+  // Électrolyse : version 4 — montage objet par objet, bûchette et flamme, détonation audible ; vignette 3)
+  { code: 'TUT-TP-06', titre: 'L’électrolyse de l’eau', texte: 'Deux gaz, un rapport de deux.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '2:55', vignetteV: 3 },
   { code: 'TUT-TP-07', titre: 'Phases de la Lune et éclipses', texte: 'Observe la Lune depuis la Terre.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 4e', prix: 5000, acces: 'P', duree: '4:40' },
   // Gardée à la demande de l'utilisateur (« La vidéo des jeux de janvier est importante. La garder. »).
   // Calendrier des tests et jeux de janvier à juin 2027 (dernier rendez-vous : samedi 5 juin, jusqu'à 23 h 59 GMT)
