@@ -69,7 +69,12 @@ const viderCache = () => { cache = { le: 0, medias: null }; };
 
 // Parue et pas encore retirée (une annonce datée disparaît une fois ses dates passées)
 const parue = (v, maintenant) => (!v.publieLe || new Date(v.publieLe) <= maintenant) && (!v.retireLe || maintenant < new Date(v.retireLe));
-const vignette = (code) => `/images/mediatheque/${code}.webp`;
+// Adresse de la vignette, avec sa version (data/mediatheque.js : vignetteV) : une vignette remplacée
+// change d'adresse, et ni le navigateur ni le service worker ne gardent l'ancienne image
+const vignette = (code) => {
+  const v = data.VIDEOS.find((x) => x.code === code);
+  return `/images/mediatheque/${code}.webp?v=${(v && v.vignetteV) || 1}`;
+};
 
 // Vidéos visibles, dans l'ordre du catalogue, avec leurs fichiers (public seulement)
 function visibles(maintenant, lesMedias) {
@@ -90,7 +95,7 @@ function aLaUne(liste) {
   const code = data.A_LA_UNE.find((c) => liste.some((v) => v.code === c && v.acces === 'P'));
   const v = code ? liste.find((x) => x.code === code) : liste.find((x) => x.acces === 'P');
   if (!v) return null;
-  return { video: v, image: v.code === 'PUB-LEC-04' ? '/images/mediatheque/une.webp' : v.vignette };
+  return { video: v, image: v.code === 'PUB-LEC-04' ? '/images/mediatheque/une.webp?v=1' : v.vignette };
 }
 
 const disciplines = (liste) => [...new Set(liste.map((v) => v.discipline))]
