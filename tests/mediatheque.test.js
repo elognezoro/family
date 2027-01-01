@@ -48,13 +48,19 @@ test('parcours de leçon : chacun à sa date de publication sur les réseaux, à
   }, 'calendrier Metricool de janvier 2027');
 });
 
-test('pas de lecteur vide, et jamais de fichier pour l’atelier réservé', () => {
-  const avec = { ...MEDIAS, 'TUT-PLT-04': { H: 'https://blob.test/atelier.mp4' } };
+test('pas de lecteur vide, et jamais rien de l’atelier réservé ni des vidéos à refaire', () => {
+  const avec = { ...MEDIAS, 'TUT-PLT-04': { H: 'https://blob.test/atelier.mp4' }, 'TUT-PLT-01': { H: 'https://blob.test/coupon.mp4' } };
   const l = mt.visibles(d('2027-02-01T00:00:00Z'), avec);
   assert.ok(!codes(l).includes('CAP-07') && !codes(l).includes('CAP-08'), 'sans fichier : absente');
-  const atelier = l.find((v) => v.code === 'TUT-PLT-04');
-  assert.deepEqual([atelier.h, atelier.v], ['', ''], 'carte fermée, sans adresse de fichier');
-  assert.deepEqual(codes(mt.visibles(d('2027-02-01T00:00:00Z'), {})), ['TUT-PLT-04'], 'stockage vide : aucune vidéo publique');
+  assert.ok(!codes(l).includes('TUT-PLT-04'), 'atelier écarté : pas même une carte fermée');
+  assert.ok(!codes(l).includes('TUT-PLT-01'), 'vidéo à refaire (code de coupon lisible) : absente, même avec un fichier');
+  assert.deepEqual(codes(mt.visibles(d('2027-02-01T00:00:00Z'), {})), [], 'stockage vide : aucune vidéo');
+  // Carte fermée (accès réservé) : jamais d'adresse de fichier, si elle devait revenir
+  const fiche = data.VIDEOS.find((v) => v.code === 'TUT-PLT-04'), masque = fiche.masque;
+  delete fiche.masque;
+  const atelier = mt.visibles(d('2027-02-01T00:00:00Z'), avec).find((v) => v.code === 'TUT-PLT-04');
+  fiche.masque = masque;
+  assert.deepEqual([atelier.h, atelier.v], ['', '']);
 });
 
 test('liste du stockage : code et sens reconnus, le fichier le plus récent l’emporte', () => {
@@ -139,9 +145,10 @@ test('compteur de visionnage : une vue par vidéo publique et parue, pas deux fo
 
 test('seules les vidéos pédagogiques pas à pas commentées par une voix : sans voix, publicités et annonces masquées', () => {
   const l = codes(mt.visibles(d('2027-02-01T00:00:00Z'), MEDIAS));
-  for (const c of ['TUT-TP-07', 'PUB-PLT-01', 'PUB-PLT-02', 'PUB-DIS-01', 'PUB-DIS-02', 'PUB-DIS-03', 'PUB-DIS-04', 'ANN-01', 'ANN-02']) {
+  for (const c of ['TUT-TP-05', 'TUT-TP-06', 'TUT-TP-07', 'TUT-PLT-01', 'TUT-PLT-03', 'TUT-PLT-04', 'PUB-PLT-01', 'PUB-PLT-02', 'PUB-DIS-01', 'PUB-DIS-02', 'PUB-DIS-03', 'PUB-DIS-04', 'ANN-01', 'ANN-02']) {
     assert.ok(!l.includes(c), c + ' masquée');
     assert.ok(data.VIDEOS.find((v) => v.code === c).masque, c + ' : raison du masquage notée');
   }
   assert.ok(l.includes('TUT-TP-04') && l.includes('CAP-06') && l.includes('PUB-LEC-04'), 'vidéos commentées pas à pas présentes');
+  assert.equal(l.length, 20, '22 conformes, moins CAP-07 et CAP-08 sans fichier dans ce jeu d’essai');
 });

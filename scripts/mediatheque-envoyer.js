@@ -1,7 +1,7 @@
 // Envoie dans Vercel Blob les copies web des vidéos de la médiathèque (/mediatheque).
 // Fichiers attendus dans <dossier> : <CODE>_H.mp4 et/ou <CODE>_V.mp4 (copies 720p déjà préparées).
-// - seulement les codes du catalogue ouverts au public (data/mediatheque.js, acces 'P') : jamais
-//   l'atelier réservé aux élèves-professeurs ;
+// - seulement les codes du catalogue ouverts au public et non masqués (data/mediatheque.js) : jamais
+//   l'atelier réservé aux élèves-professeurs ni une vidéo à refaire ;
 // - nom en ligne : eduweb/mediatheque/<CODE>_<H|V>-<suffixe aléatoire>.mp4 (aucun nom d'origine) ;
 // - un fichier déjà en ligne n'est pas renvoyé (--remplacer : nouvel envoi, puis retrait de l'ancien) ;
 // - débit limité (4 Mo/s par défaut, --debit=<Mo/s>) pour ne pas gêner les autres envois du poste.
@@ -20,7 +20,8 @@ const ESSAI = args.includes('--essai');
 const REMPLACER = args.includes('--remplacer');
 const DEBIT = Number((args.find((a) => a.startsWith('--debit=')) || '--debit=4').split('=')[1]) * 1024 * 1024;
 const SEULEMENT = ((args.find((a) => a.startsWith('--seulement=')) || '').split('=')[1] || '').split(',').filter(Boolean);
-const OUVERTS = new Set(data.VIDEOS.filter((v) => v.acces === 'P').map((v) => v.code));
+// Jamais une vidéo réservée ou masquée (à refaire, écartée) : son fichier ne part pas dans le stockage
+const OUVERTS = new Set(data.VIDEOS.filter((v) => v.acces === 'P' && !v.masque).map((v) => v.code));
 
 // Flux limité à DEBIT octets par seconde (moyenne glissante depuis le début)
 function limiteur() {
