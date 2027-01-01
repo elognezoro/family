@@ -5,29 +5,82 @@ const router = express.Router();
 const prisma = require('../data/prisma-store');
 const data = require('../data/mediatheque');
 const mt = require('../services/mediatheque');
+const APP = require('../config/app');
 
-router.get('/', async (req, res) => {
-  const [lesMedias, compteurs] = await Promise.all([mt.medias(), mt.vues(prisma)]);
-  const liste = mt.visibles(new Date(), lesMedias).map((v) => ({ ...v, vues: compteurs[v.code] || 0 }));
+// Page de la médiathèque. Même page pour chaque adresse de partage (demande de l'utilisateur,
+// 1er janvier 2027) : /mediatheque, /mediatheque/<rubrique> (rubrique choisie) et
+// /mediatheque/video/<code>-<titre> (la vidéo s'ouvre), chacune avec son aperçu de lien.
+const TITRE = 'Médiathèque — leçons filmées, capsules et TP · EduWeb';
+// Base des liens partagés : family.eduweb.ci (config/app.js), même depuis l'adresse …vercel.app de
+// l'application installée ; sur un déploiement d'aperçu Vercel, l'adresse de l'aperçu, pour que son
+// lien montre son propre aperçu (vignette, titre) avant la publication.
+const baseLiens = (req) => (process.env.VERCEL_ENV === 'preview' && /\.vercel\.app$/i.test(req.hostname || '')
+  ? `${req.protocol}://${req.get('host')}` : APP.baseUrl(req));
+
+async function afficher(req, res, demande) {
+  const maintenant = new Date();
+  // Adresse inconnue ou vidéo non parue : réponse tout de suite, sans lire la base ni le stockage
+  const d = mt.avantLecture(demande, maintenant);
+  const choix = d !== undefined ? d : await (async () => {
+    const [lesMedias, compteurs] = await Promise.all([mt.medias(), mt.vues(prisma)]);
+    const liste = mt.visibles(maintenant, lesMedias).map((v) => ({ ...v, vues: compteurs[v.code] || 0 }));
+    const c = mt.cible(liste, demande, maintenant);
+    return c && { ...c, liste };
+  })();
+  if (!choix) return false; // rubrique inconnue : 404
+  if (choix.rediriger) {
+    // Ancienne adresse d'une vidéo (titre changé) : 301, gardée une heure seulement par le navigateur
+    res.set('Cache-Control', choix.statut === 301 ? 'public, max-age=3600' : 'no-store');
+    res.redirect(choix.statut, choix.rediriger);
+    return true;
+  }
+  const { video, rubrique, liste } = choix;
+  // Vidéo parue mais fichier absent de la liste du stockage : l'adresse partagée est gardée
+  if (choix.indisponible) res.status(503).set('Cache-Control', 'no-store');
+  const base = baseLiens(req);
   // Données du lecteur et des filtres : seulement les vidéos visibles (jamais de fichier réservé)
   const lecteur = liste.map((v) => ({
     c: v.code, t: v.titre, p: v.texte, y: v.cycle, d: v.discipline, co: v.cours, px: v.prix,
-    a: v.acces, h: v.h, v: v.v, m: v.duree, cta: v.cta || '', n: v.vues,
+    a: v.acces, h: v.h, v: v.v, m: v.duree, cta: v.cta || '', n: v.vues, u: v.adresse, i: v.vignette,
   }));
+  const rubs = mt.rubriques(liste), une = mt.aLaUne(liste);
   res.render('mediatheque', {
-    title: 'Médiathèque — leçons filmées, capsules et TP · EduWeb',
+    title: video ? `${video.titre} — Médiathèque EduWeb` : rubrique ? `${rubrique.titre} — Médiathèque EduWeb` : TITRE,
     bodyClass: 'page-mediatheque',
-    rubriques: mt.rubriques(liste),
-    une: mt.aLaUne(liste),
+    partage: choix.indisponible ? null : mt.partage(base, { video, rubrique, liste, une }),
+    baseLiens: base,
+    indisponible: choix.indisponible || '',
+    rubriques: rubs,
+    une,
     disciplines: mt.disciplines(liste),
-    nombre: liste.length,
+    nombre: rubrique ? rubs.find((r) => r.prefixe === rubrique.prefixe).videos.length : liste.length,
+    rubActive: rubrique ? rubrique.prefixe : '',
+    videoActive: video ? video.code : '',
+    titrePage: TITRE,
     lecteur: JSON.stringify(lecteur).replace(/</g, '\\u003c'),
     tarifs: data.TARIFS,
     eschool: data.ESCHOOL,
     fcfa: mt.fcfa,
     libelleVues: mt.libelleVues,
   });
+  return true;
+}
+
+router.get('/', async (req, res) => { await afficher(req, res, {}); });
+
+// La vignette JPEG des aperçus (/mediatheque/vignette/…) est servie avant la session :
+// routes/mediatheque-vignette.js
+
+router.get('/video/:ref', async (req, res, next) => {
+  if (!(await afficher(req, res, { ref: req.params.ref }))) next();
 });
+
+router.get('/:rub', async (req, res, next) => {
+  if (!(await afficher(req, res, { rub: req.params.rub }))) next();
+});
+
+// Adresse mal encodée (« % » isolé) : page introuvable, pas « erreur serveur »
+router.use((err, req, res, next) => next(err instanceof URIError ? undefined : err));
 
 // Compteur de visionnage : appelé par la page quand une lecture a vraiment commencé
 router.post('/vue', async (req, res) => {

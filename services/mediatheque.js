@@ -6,6 +6,8 @@
 // (scripts/mediatheque-envoyer.js). Leurs adresses ne sont écrites nulle part dans le dépôt (public) :
 // le serveur les retrouve par la liste du stockage, qui exige le jeton, et ne les donne qu'une fois
 // la vidéo parue. Une vidéo programmée (parcours de leçon) reste ainsi introuvable avant sa date.
+const fs = require('fs');
+const path = require('path');
 const data = require('../data/mediatheque');
 
 const PREFIXE_BLOB = 'eduweb/mediatheque/';
@@ -76,19 +78,133 @@ const vignette = (code) => {
   return `/images/mediatheque/${code}.webp?v=${(v && v.vignetteV) || 1}`;
 };
 
+// ─── Adresses de partage (demande de l'utilisateur, 1er janvier 2027) ───
+// Rubrique : /mediatheque/<slug> (data/mediatheque.js). Vidéo : /mediatheque/video/<code>-<titre>, par
+// exemple /mediatheque/video/tut-tp-06-l-electrolyse-de-l-eau. Le code seul désigne la vidéo : si son
+// titre change, l'ancienne adresse mène (301) à la nouvelle, et les liens déjà partagés marchent encore.
+const PAGE = '/mediatheque';
+const slug = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const adresseVideo = (v) => `${PAGE}/video/${v.code.toLowerCase()}-${slug(v.titre)}`;
+const adresseRubrique = (r) => `${PAGE}/${r.slug}`;
+// « tut-tp-06-l-electrolyse-de-l-eau » → « TUT-TP-06 » (null si ce n'est pas une adresse de vidéo).
+// Seul le début compte : une adresse retapée avec un accent ou coupée (« … ») mène encore à la vidéo.
+function codeDeReference(ref) {
+  const m = /^([a-z]+(?:-[a-z]+)?-\d{2})(?!\d)/.exec(String(ref || '').toLowerCase());
+  return m ? m[1].toUpperCase() : null;
+}
+// Vidéo ouverte au public et parue d'après le catalogue seul (fichiers du stockage non regardés)
+const attendue = (v, maintenant) => !!v && v.acces === 'P' && !v.masque && parue(v, maintenant);
+
 // Vidéos visibles, dans l'ordre du catalogue, avec leurs fichiers (public seulement)
 function visibles(maintenant, lesMedias) {
   return data.VIDEOS.filter((v) => !v.masque && parue(v, maintenant)).map((v) => {
-    if (v.acces !== 'P') return { ...v, h: '', v: '', vignette: vignette(v.code) }; // carte fermée, jamais de fichier
+    const commun = { vignette: vignette(v.code), adresse: adresseVideo(v) };
+    if (v.acces !== 'P') return { ...v, h: '', v: '', ...commun }; // carte fermée, jamais de fichier
     const m = lesMedias[v.code] || {};
-    return { ...v, h: m.H || '', v: m.V || '', vignette: vignette(v.code) };
+    return { ...v, h: m.H || '', v: m.V || '', ...commun };
   }).filter((v) => v.acces !== 'P' || v.h || v.v);
 }
 
 // Rubriques non vides, dans l'ordre, avec leurs vidéos
 function rubriques(liste) {
-  return data.RUBRIQUES.map((r) => ({ ...r, videos: liste.filter((v) => v.code.startsWith(r.prefixe + '-')) }))
+  return data.RUBRIQUES.map((r) => ({ ...r, adresse: adresseRubrique(r), videos: liste.filter((v) => v.code.startsWith(r.prefixe + '-')) }))
     .filter((r) => r.videos.length);
+}
+
+// Ce que demande l'adresse : { video } ou { rubrique } à ouvrir, { rediriger, statut }, ou null (404).
+// Seule une vidéo visible et ouverte au public a une page : pas encore parue, retirée, masquée,
+// réservée ou inconnue, elle renvoie à la médiathèque (302), sans rien dire de la vidéo.
+// Vidéo parue dont le fichier manque à la liste du stockage (panne du stockage, envoi en cours) :
+// { indisponible: 'video' | 'rubrique' } — l'adresse partagée est gardée (« momentanément indisponible », 503).
+function cible(liste, { ref, rub } = {}, maintenant = new Date()) {
+  if (ref !== undefined) {
+    const code = codeDeReference(ref);
+    const v = code && liste.find((x) => x.code === code && x.acces === 'P');
+    if (!v) {
+      const fiche = code && data.VIDEOS.find((x) => x.code === code);
+      return attendue(fiche, maintenant) ? { indisponible: 'video', video: null, rubrique: null } : { rediriger: PAGE, statut: 302 };
+    }
+    if (`${PAGE}/video/${ref}` !== v.adresse) return { rediriger: v.adresse, statut: 301 };
+    return { video: v, rubrique: null };
+  }
+  if (rub !== undefined) {
+    const r = data.RUBRIQUES.find((x) => x.slug === String(rub).toLowerCase());
+    if (!r) return null;
+    const dansR = (v) => v.code.startsWith(r.prefixe + '-');
+    // Rubrique affichée (cartes visibles, réservées comprises : son lien de partage doit marcher)
+    if (!liste.some(dansR)) {
+      return data.VIDEOS.some((v) => dansR(v) && attendue(v, maintenant))
+        ? { indisponible: 'rubrique', video: null, rubrique: null } : { rediriger: PAGE, statut: 302 };
+    }
+    if (rub !== r.slug) return { rediriger: adresseRubrique(r), statut: 301 };
+    return { video: null, rubrique: r };
+  }
+  return { video: null, rubrique: null };
+}
+
+// Ce que l'on sait de l'adresse par le catalogue seul, avant de lire la base et le stockage :
+// null (404 : rubrique inconnue), { rediriger, statut } (vidéo inconnue, pas encore parue, retirée,
+// masquée ou réservée), sinon undefined (à résoudre avec cible()).
+function avantLecture({ ref, rub } = {}, maintenant = new Date()) {
+  if (rub !== undefined && !data.RUBRIQUES.some((r) => r.slug === String(rub).toLowerCase())) return null;
+  if (ref !== undefined) {
+    const code = codeDeReference(ref);
+    if (!attendue(code && data.VIDEOS.find((x) => x.code === code), maintenant)) return { rediriger: PAGE, statut: 302 };
+  }
+  return undefined;
+}
+
+// Aperçu du lien (WhatsApp, Facebook…) : titre, description, vignette JPEG et adresse absolues
+const vignetteJpeg = (code) => {
+  const v = data.VIDEOS.find((x) => x.code === code);
+  return `${PAGE}/vignette/${code}.jpg?v=${(v && v.vignetteV) || 1}`;
+};
+// « 2:55 » → « 2 min 55 », « 0:45 » → « 45 s »
+const enMinutes = (duree) => {
+  const m = /^(\d+):(\d{2})$/.exec(String(duree || ''));
+  if (!m) return duree;
+  return m[1] === '0' ? `${Number(m[2])} s` : `${m[1]} min${m[2] === '00' ? '' : ' ' + m[2]}`;
+};
+function partage(base, { video, rubrique, liste, une } = {}) {
+  if (video) {
+    return {
+      type: 'video.other', titre: `${video.titre} — Médiathèque EduWeb`, url: base + video.adresse,
+      description: `${video.texte} Vidéo gratuite${video.duree ? ' (' + enMinutes(video.duree) + ')' : ''}, à regarder sur la médiathèque EduWeb.`,
+      image: base + vignetteJpeg(video.code),
+    };
+  }
+  if (rubrique) {
+    // Vidéos ouvertes au public seulement : une carte réservée n'est ni annoncée ni montrée
+    const ouvertes = (liste || []).filter((v) => v.code.startsWith(rubrique.prefixe + '-') && v.acces === 'P');
+    const titres = ouvertes.slice(0, 3).map((v) => v.titre).join(' · ');
+    return {
+      type: 'website', titre: `${rubrique.titre} — Médiathèque EduWeb`, url: base + adresseRubrique(rubrique),
+      description: rubrique.intro || (ouvertes.length
+        ? `${ouvertes.length} vidéo${ouvertes.length > 1 ? 's' : ''} à regarder gratuitement : ${titres}${/[?!.…»]$/.test(titres) ? '' : '.'}`
+        : 'Les vidéos de la médiathèque EduWeb.'),
+      image: ouvertes.length ? base + vignetteJpeg(ouvertes[0].code) : '',
+    };
+  }
+  return {
+    type: 'website', titre: 'Médiathèque EduWeb : leçons filmées, capsules et TP', url: base + PAGE,
+    description: 'Leçons filmées, capsules et TP virtuels commentés pas à pas, du primaire à la Terminale. Gratuit, sur téléphone ou ordinateur.',
+    image: une ? base + vignetteJpeg(une.video.code) : '',
+  };
+}
+
+// Vignette en JPEG pour les aperçus de liens (toutes les applications ne lisent pas le WebP) ;
+// gardée en mémoire par instance. null si la vidéo n'a pas de vignette.
+const jpegs = new Map();
+async function vignetteEnJpeg(code) {
+  if (!data.VIDEOS.some((v) => v.code === code)) return null;
+  if (jpegs.has(code)) return jpegs.get(code);
+  const source = path.join(__dirname, '..', 'public', 'images', 'mediatheque', code + '.webp');
+  if (!fs.existsSync(source)) return null;
+  const sharp = require('sharp'); // chargement paresseux, comme /api/sante/images
+  const jpeg = await sharp(source).flatten({ background: '#ffffff' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+  jpegs.set(code, jpeg);
+  return jpeg;
 }
 
 function aLaUne(liste) {
@@ -142,13 +258,17 @@ async function compterVue(prisma, { code, ip, maintenant = new Date(), lesMedias
 // Aperçu de la médiathèque pour la page d'accueil (demande de l'utilisateur, 1er janvier 2027) :
 // vidéos publiques parues, d'après le catalogue seul (l'accueil n'attend jamais le stockage).
 const APERCU_ACCUEIL = ['PUB-LEC-04', 'TUT-TP-02', 'CAP-04', 'CAP-09', 'TUT-TP-01', 'CAP-05'];
-function apercuAccueil(maintenant = new Date(), nombre = 3) {
+// compteurs : { CODE: vues } (vues()) — chaque vignette montre son compteur de visionnage
+function apercuAccueil(maintenant = new Date(), nombre = 3, compteurs = {}) {
   const liste = data.VIDEOS.filter((v) => v.acces === 'P' && !v.masque && parue(v, maintenant));
   const choisies = APERCU_ACCUEIL.map((c) => liste.find((v) => v.code === c)).filter(Boolean);
   for (const v of liste) if (choisies.length < nombre && !choisies.includes(v)) choisies.push(v);
   return {
     total: liste.length,
-    videos: choisies.slice(0, nombre).map((v) => ({ code: v.code, titre: v.titre, vignette: vignette(v.code), duree: v.duree })),
+    videos: choisies.slice(0, nombre).map((v) => ({
+      code: v.code, titre: v.titre, vignette: vignette(v.code), duree: v.duree, adresse: adresseVideo(v),
+      vues: compteurs[v.code] || 0, libelleVues: libelleVues(compteurs[v.code] || 0),
+    })),
   };
 }
 
@@ -157,4 +277,5 @@ const libelleVues = (n) => `${(n || 0).toLocaleString('fr-FR').replace(/\s/g, '\
 module.exports = {
   visibles, rubriques, aLaUne, disciplines, fcfa, medias, lireListe, viderCache, PREFIXE_BLOB,
   vues, compterVue, libelleVues, CLE_VUES, apercuAccueil,
+  slug, adresseVideo, adresseRubrique, codeDeReference, cible, avantLecture, partage, vignetteEnJpeg, vignette,
 };

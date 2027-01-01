@@ -36,6 +36,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 // Photos de profil en base64 → vraies images en cache (avant la session : pas de cookie)
 app.use('/users', require('./routes/photos'));
+// Vignettes JPEG des aperçus de liens de la médiathèque (avant la session : pas de cookie, cache Vercel)
+app.use('/mediatheque/vignette', require('./routes/mediatheque-vignette'));
 
 // ─── Version des assets (paramètre ?v= des CSS/JS) : empreinte du contenu ───
 // Mémorisée par instance en production ; recalculée à chaque appel en

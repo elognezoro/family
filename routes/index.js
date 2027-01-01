@@ -86,7 +86,8 @@ router.get('/', async (req, res) => {
   res.render('index', {
     title: 'EduWeb — Apprendre • Progresser • Réussir ensemble',
     election,
-    mediatheque: mediatheque.apercuAccueil(new Date()),
+    // Compteurs de visionnage (une lecture groupée ; en cas d'erreur, 0 vue affichée)
+    mediatheque: mediatheque.apercuAccueil(new Date(), 3, await mediatheque.vues(prisma)),
     bodyClass: 'page-home',
     livres,
     flagCodes,
