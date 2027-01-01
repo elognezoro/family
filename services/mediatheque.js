@@ -116,14 +116,14 @@ function rubriques(liste) {
 // Seule une vidéo visible et ouverte au public a une page : pas encore parue, retirée, masquée,
 // réservée ou inconnue, elle renvoie à la médiathèque (302), sans rien dire de la vidéo.
 // Vidéo parue dont le fichier manque à la liste du stockage (panne du stockage, envoi en cours) :
-// { indisponible } — l'adresse partagée est gardée (page « momentanément indisponible », 503).
+// { indisponible: 'video' | 'rubrique' } — l'adresse partagée est gardée (« momentanément indisponible », 503).
 function cible(liste, { ref, rub } = {}, maintenant = new Date()) {
   if (ref !== undefined) {
     const code = codeDeReference(ref);
     const v = code && liste.find((x) => x.code === code && x.acces === 'P');
     if (!v) {
       const fiche = code && data.VIDEOS.find((x) => x.code === code);
-      return attendue(fiche, maintenant) ? { indisponible: true, video: null, rubrique: null } : { rediriger: PAGE, statut: 302 };
+      return attendue(fiche, maintenant) ? { indisponible: 'video', video: null, rubrique: null } : { rediriger: PAGE, statut: 302 };
     }
     if (`${PAGE}/video/${ref}` !== v.adresse) return { rediriger: v.adresse, statut: 301 };
     return { video: v, rubrique: null };
@@ -132,14 +132,27 @@ function cible(liste, { ref, rub } = {}, maintenant = new Date()) {
     const r = data.RUBRIQUES.find((x) => x.slug === String(rub).toLowerCase());
     if (!r) return null;
     const dansR = (v) => v.code.startsWith(r.prefixe + '-');
-    if (!liste.some((v) => dansR(v) && v.acces === 'P')) {
+    // Rubrique affichée (cartes visibles, réservées comprises : son lien de partage doit marcher)
+    if (!liste.some(dansR)) {
       return data.VIDEOS.some((v) => dansR(v) && attendue(v, maintenant))
-        ? { indisponible: true, video: null, rubrique: null } : { rediriger: PAGE, statut: 302 };
+        ? { indisponible: 'rubrique', video: null, rubrique: null } : { rediriger: PAGE, statut: 302 };
     }
     if (rub !== r.slug) return { rediriger: adresseRubrique(r), statut: 301 };
     return { video: null, rubrique: r };
   }
   return { video: null, rubrique: null };
+}
+
+// Ce que l'on sait de l'adresse par le catalogue seul, avant de lire la base et le stockage :
+// null (404 : rubrique inconnue), { rediriger, statut } (vidéo inconnue, pas encore parue, retirée,
+// masquée ou réservée), sinon undefined (à résoudre avec cible()).
+function avantLecture({ ref, rub } = {}, maintenant = new Date()) {
+  if (rub !== undefined && !data.RUBRIQUES.some((r) => r.slug === String(rub).toLowerCase())) return null;
+  if (ref !== undefined) {
+    const code = codeDeReference(ref);
+    if (!attendue(code && data.VIDEOS.find((x) => x.code === code), maintenant)) return { rediriger: PAGE, statut: 302 };
+  }
+  return undefined;
 }
 
 // Aperçu du lien (WhatsApp, Facebook…) : titre, description, vignette JPEG et adresse absolues
@@ -164,7 +177,7 @@ function partage(base, { video, rubrique, liste, une } = {}) {
   if (rubrique) {
     // Vidéos ouvertes au public seulement : une carte réservée n'est ni annoncée ni montrée
     const ouvertes = (liste || []).filter((v) => v.code.startsWith(rubrique.prefixe + '-') && v.acces === 'P');
-    const titres = ouvertes.slice(0, 3).map((v) => v.titre).join(', ');
+    const titres = ouvertes.slice(0, 3).map((v) => v.titre).join(' · ');
     return {
       type: 'website', titre: `${rubrique.titre} — Médiathèque EduWeb`, url: base + adresseRubrique(rubrique),
       description: rubrique.intro || (ouvertes.length
@@ -264,5 +277,5 @@ const libelleVues = (n) => `${(n || 0).toLocaleString('fr-FR').replace(/\s/g, '\
 module.exports = {
   visibles, rubriques, aLaUne, disciplines, fcfa, medias, lireListe, viderCache, PREFIXE_BLOB,
   vues, compterVue, libelleVues, CLE_VUES, apercuAccueil,
-  slug, adresseVideo, adresseRubrique, codeDeReference, cible, partage, vignetteEnJpeg, vignette,
+  slug, adresseVideo, adresseRubrique, codeDeReference, cible, avantLecture, partage, vignetteEnJpeg, vignette,
 };

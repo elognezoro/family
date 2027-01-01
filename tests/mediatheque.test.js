@@ -94,7 +94,7 @@ test('vidéo à la une : la leçon de PC 3e dès sa parution, sinon le TP de dis
 
 function rendre(quand, demande = {}) {
   const liste = mt.visibles(d(quand), MEDIAS).map((v) => ({ ...v, vues: v.code === 'CAP-01' ? 1234 : v.code === 'CAP-02' ? 1 : 0 }));
-  const choix = mt.cible(liste, demande);
+  const choix = mt.cible(liste, demande, d(quand));
   const lecteur = liste.map((v) => ({ c: v.code, t: v.titre, p: v.texte, y: v.cycle, d: v.discipline, co: v.cours, px: v.prix, a: v.acces, h: v.h, v: v.v, m: v.duree, cta: v.cta || '', u: v.adresse, i: v.vignette }));
   return ejs.renderFile(path.join(__dirname, '..', 'views', 'mediatheque.ejs'), {
     rubriques: mt.rubriques(liste), une: mt.aLaUne(liste), disciplines: mt.disciplines(liste), nombre: liste.length,
@@ -198,32 +198,34 @@ test('adresses de partage : une par rubrique et une par vidéo, uniques et stabl
 });
 
 test('adresse de vidéo : ouvre la vidéo parue ; ancienne adresse → nouvelle ; sinon retour à la médiathèque', () => {
-  const l = mt.visibles(d('2027-01-01T15:00:00Z'), MEDIAS);
-  const ok = mt.cible(l, { ref: 'tut-tp-06-l-electrolyse-de-l-eau' });
+  const JOUR = d('2027-01-01T15:00:00Z');
+  const l = mt.visibles(JOUR, MEDIAS);
+  const ok = mt.cible(l, { ref: 'tut-tp-06-l-electrolyse-de-l-eau' }, JOUR);
   assert.equal(ok.video.code, 'TUT-TP-06');
-  assert.deepEqual(mt.cible(l, { ref: 'tut-tp-06' }), { rediriger: '/mediatheque/video/tut-tp-06-l-electrolyse-de-l-eau', statut: 301 }, 'titre absent ou changé');
-  assert.deepEqual(mt.cible(l, { ref: 'TUT-TP-06-l-electrolyse-de-l-eau' }), { rediriger: '/mediatheque/video/tut-tp-06-l-electrolyse-de-l-eau', statut: 301 });
+  assert.deepEqual(mt.cible(l, { ref: 'tut-tp-06' }, JOUR), { rediriger: '/mediatheque/video/tut-tp-06-l-electrolyse-de-l-eau', statut: 301 }, 'titre absent ou changé');
+  assert.deepEqual(mt.cible(l, { ref: 'TUT-TP-06-l-electrolyse-de-l-eau' }, JOUR), { rediriger: '/mediatheque/video/tut-tp-06-l-electrolyse-de-l-eau', statut: 301 });
   // Pas encore parue (parcours de leçon avant sa date), sans fichier, supprimée ou inconnue : rien n'est dit
   const retour = { rediriger: '/mediatheque', statut: 302 };
-  assert.deepEqual(mt.cible(l, { ref: 'pub-lec-01-la-phrase' }), retour, 'parcours avant sa date');
-  assert.deepEqual(mt.cible(l, { ref: 'cap-07' }, d('2027-01-01T15:00:00Z')), { indisponible: true, video: null, rubrique: null }, 'parue mais sans fichier (panne du stockage) : l’adresse est gardée');
-  assert.deepEqual(mt.cible([], { ref: 'tut-tp-06-l-electrolyse-de-l-eau' }, d('2027-01-01T15:00:00Z')).indisponible, true, 'stockage vide');
-  assert.deepEqual(mt.cible([], { rub: 'capsules' }, d('2027-01-01T15:00:00Z')).indisponible, true, 'rubrique, stockage vide');
+  assert.deepEqual(mt.cible(l, { ref: 'pub-lec-01-la-phrase' }, JOUR), retour, 'parcours avant sa date');
+  assert.deepEqual(mt.cible(l, { ref: 'cap-07' }, d('2027-01-01T15:00:00Z')), { indisponible: 'video', video: null, rubrique: null }, 'parue mais sans fichier (panne du stockage) : l’adresse est gardée');
+  assert.equal(mt.cible([], { ref: 'tut-tp-06-l-electrolyse-de-l-eau' }, JOUR).indisponible, 'video', 'stockage vide');
+  assert.equal(mt.cible([], { rub: 'capsules' }, JOUR).indisponible, 'rubrique', 'rubrique, stockage vide');
   assert.deepEqual(mt.cible([], { ref: 'pub-lec-01-la-phrase' }, d('2027-01-01T15:00:00Z')), retour, 'panne ou non : rien avant la date');
-  assert.deepEqual(mt.cible(l, { ref: 'pub-dis-01' }), retour, 'supprimée');
-  assert.deepEqual(mt.cible(l, { ref: 'nimporte-quoi' }), retour);
-  assert.equal(mt.cible(mt.visibles(d('2027-01-07T12:00:00Z'), MEDIAS), { ref: 'pub-lec-01-la-phrase' }).video.code, 'PUB-LEC-01', 'à sa date');
+  assert.deepEqual(mt.cible(l, { ref: 'pub-dis-01' }, JOUR), retour, 'supprimée');
+  assert.deepEqual(mt.cible(l, { ref: 'nimporte-quoi' }, JOUR), retour);
+  assert.equal(mt.cible(mt.visibles(d('2027-01-07T12:00:00Z'), MEDIAS), { ref: 'pub-lec-01-la-phrase' }, d('2027-01-07T12:00:00Z')).video.code, 'PUB-LEC-01', 'à sa date');
   assert.deepEqual(mt.cible(mt.visibles(d('2027-06-06T00:00:00Z'), MEDIAS), { ref: mt.adresseVideo(data.VIDEOS.find((v) => v.code === 'ANN-02')).split('/').pop() }, d('2027-06-06T00:00:00Z')), retour, 'annonce retirée');
 });
 
 test('adresse de rubrique : rubrique choisie ; inconnue → 404 ; vide → médiathèque', () => {
-  const l = mt.visibles(d('2027-01-01T15:00:00Z'), MEDIAS);
-  assert.equal(mt.cible(l, { rub: 'capsules' }).rubrique.prefixe, 'CAP');
-  assert.deepEqual(mt.cible(l, { rub: 'Capsules' }), { rediriger: '/mediatheque/capsules', statut: 301 });
-  assert.equal(mt.cible(l, { rub: 'inconnue' }), null);
-  assert.equal(mt.cible(l, { rub: 'vue' }), null, 'GET /mediatheque/vue : 404');
+  const JOUR = d('2027-01-01T15:00:00Z');
+  const l = mt.visibles(JOUR, MEDIAS);
+  assert.equal(mt.cible(l, { rub: 'capsules' }, JOUR).rubrique.prefixe, 'CAP');
+  assert.deepEqual(mt.cible(l, { rub: 'Capsules' }, JOUR), { rediriger: '/mediatheque/capsules', statut: 301 });
+  assert.equal(mt.cible(l, { rub: 'inconnue' }, JOUR), null);
+  assert.equal(mt.cible(l, { rub: 'vue' }, JOUR), null, 'GET /mediatheque/vue : 404');
   assert.deepEqual(mt.cible(l, { rub: 'lecons-filmees' }, d('2027-01-01T15:00:00Z')), { rediriger: '/mediatheque', statut: 302 }, 'avant le premier parcours');
-  assert.equal(mt.cible(mt.visibles(d('2027-01-07T12:00:00Z'), MEDIAS), { rub: 'lecons-filmees' }).rubrique.prefixe, 'PUB-LEC');
+  assert.equal(mt.cible(mt.visibles(d('2027-01-07T12:00:00Z'), MEDIAS), { rub: 'lecons-filmees' }, d('2027-01-07T12:00:00Z')).rubrique.prefixe, 'PUB-LEC');
 });
 
 test('page : liens de partage, rubrique choisie par l’adresse, vidéo ouverte par l’adresse', async () => {
@@ -258,8 +260,8 @@ test('aperçu du lien partagé : titre, description, vignette JPEG et adresse ab
   assert.equal(v.description, 'Deux gaz, un rapport de deux. Vidéo gratuite (2 min 55), à regarder sur la médiathèque EduWeb.');
   const r = mt.partage(base, { rubrique: data.RUBRIQUES.find((x) => x.slug === 'capsules'), liste: l });
   assert.equal(r.url, base + '/mediatheque/capsules');
-  assert.match(r.description, /^\d+ vidéos à regarder gratuitement : Le pendule élastique, /);
-  assert.doesNotMatch(r.description, /[?!»]\.$/, 'pas de double ponctuation');
+  assert.match(r.description, /^\d+ vidéos à regarder gratuitement : Le pendule élastique · /);
+  assert.doesNotMatch(r.description, /[?!»][.,]/, 'pas de double ponctuation');
   // Carte réservée : ni annoncée comme gratuite, ni en vignette
   const reservee = { code: 'TUT-PLT-98', titre: 'Essai réservé', acces: 'R', adresse: '/x' };
   const plt = data.RUBRIQUES.find((x) => x.slug === 'utiliser-la-plateforme');
@@ -308,4 +310,26 @@ test('compteur de visionnage partout où une vidéo est montrée : cartes, vidé
   assert.equal(acc.videos.find((v) => v.code === 'TUT-TP-02').libelleVues, '12\u00a0vues');
   acc.videos.filter((v) => v.code !== 'TUT-TP-02').forEach((v) => assert.equal(v.libelleVues, '0\u00a0vue'));
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'views', 'index.ejs'), 'utf8'), /class="mt-accueil__vues"><span aria-hidden="true">👁<\/span> <%= v\.libelleVues %>/);
+});
+
+test('avant lecture : adresse inconnue ou vidéo non parue, sans lire la base ni le stockage', () => {
+  const JOUR = d('2027-01-01T15:00:00Z');
+  assert.equal(mt.avantLecture({ rub: 'wp-login.php' }, JOUR), null);
+  assert.equal(mt.avantLecture({ rub: 'vue' }, JOUR), null);
+  assert.equal(mt.avantLecture({ rub: 'capsules' }, JOUR), undefined);
+  assert.deepEqual(mt.avantLecture({ ref: 'nimporte' }, JOUR), { rediriger: '/mediatheque', statut: 302 });
+  assert.deepEqual(mt.avantLecture({ ref: 'pub-lec-05-im-restaurant' }, JOUR), { rediriger: '/mediatheque', statut: 302 }, 'pas encore parue');
+  assert.equal(mt.avantLecture({ ref: 'pub-lec-05-im-restaurant' }, d('2027-01-30T12:00:00Z')), undefined, 'à sa date');
+  assert.equal(mt.avantLecture({ ref: 'cap-01' }, JOUR), undefined);
+});
+
+test('rubrique dont les cartes visibles sont réservées : son lien de partage mène bien à elle', () => {
+  const JOUR = d('2027-02-01T00:00:00Z');
+  data.VIDEOS.push({ code: 'PUB-DIS-98', titre: 'Essai réservé', texte: '', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'R', duree: '' });
+  try {
+    const l = mt.visibles(JOUR, MEDIAS);
+    assert.equal(mt.cible(l, { rub: 'decouvrir-une-discipline' }, JOUR).rubrique.prefixe, 'PUB-DIS');
+    const p = mt.partage('https://x', { rubrique: data.RUBRIQUES.find((r) => r.prefixe === 'PUB-DIS'), liste: l });
+    assert.doesNotMatch(p.description, /gratuitement|Essai réservé/);
+  } finally { data.VIDEOS.pop(); }
 });

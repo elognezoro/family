@@ -19,9 +19,14 @@ const baseLiens = (req) => (process.env.VERCEL_ENV === 'preview' && /\.vercel\.a
 
 async function afficher(req, res, demande) {
   const maintenant = new Date();
-  const [lesMedias, compteurs] = await Promise.all([mt.medias(), mt.vues(prisma)]);
-  const liste = mt.visibles(maintenant, lesMedias).map((v) => ({ ...v, vues: compteurs[v.code] || 0 }));
-  const choix = mt.cible(liste, demande, maintenant);
+  // Adresse inconnue ou vidéo non parue : réponse tout de suite, sans lire la base ni le stockage
+  const d = mt.avantLecture(demande, maintenant);
+  const choix = d !== undefined ? d : await (async () => {
+    const [lesMedias, compteurs] = await Promise.all([mt.medias(), mt.vues(prisma)]);
+    const liste = mt.visibles(maintenant, lesMedias).map((v) => ({ ...v, vues: compteurs[v.code] || 0 }));
+    const c = mt.cible(liste, demande, maintenant);
+    return c && { ...c, liste };
+  })();
   if (!choix) return false; // rubrique inconnue : 404
   if (choix.rediriger) {
     // Ancienne adresse d'une vidéo (titre changé) : 301, gardée une heure seulement par le navigateur
@@ -29,7 +34,7 @@ async function afficher(req, res, demande) {
     res.redirect(choix.statut, choix.rediriger);
     return true;
   }
-  const { video, rubrique } = choix;
+  const { video, rubrique, liste } = choix;
   // Vidéo parue mais fichier absent de la liste du stockage : l'adresse partagée est gardée
   if (choix.indisponible) res.status(503).set('Cache-Control', 'no-store');
   const base = baseLiens(req);
@@ -44,7 +49,7 @@ async function afficher(req, res, demande) {
     bodyClass: 'page-mediatheque',
     partage: choix.indisponible ? null : mt.partage(base, { video, rubrique, liste, une }),
     baseLiens: base,
-    indisponible: !!choix.indisponible,
+    indisponible: choix.indisponible || '',
     rubriques: rubs,
     une,
     disciplines: mt.disciplines(liste),

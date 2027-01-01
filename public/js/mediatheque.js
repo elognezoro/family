@@ -57,7 +57,7 @@
     document.querySelectorAll('#mtOnglets button').forEach(function (z) { z.setAttribute('aria-pressed', String(z === b)); });
     appliquer();
     remplacerAdresse(b.dataset.url);
-    if (!dlg.open) document.title = b.dataset.titre || TITRE;
+    if (!estOuvert()) document.title = b.dataset.titre || TITRE;
   }
   document.querySelectorAll('#mtOnglets button').forEach(function (b) {
     b.addEventListener('click', function () { choisirRubrique(b); });
@@ -67,7 +67,7 @@
   function signaler(bouton, texte) {
     if (!bouton) return;
     // Annonce aussi pour les lecteurs d'écran (zone du lecteur quand il est ouvert : le reste est inerte)
-    var zone = $(dlg.open ? 'mtAnnonceDlg' : 'mtAnnonce');
+    var zone = $(estOuvert() ? 'mtAnnonceDlg' : 'mtAnnonce');
     if (zone) { zone.textContent = ''; setTimeout(function () { zone.textContent = texte; }, 50); }
     if (!bouton.dataset.libelle) bouton.dataset.libelle = bouton.innerHTML;
     bouton.textContent = texte;
@@ -91,6 +91,8 @@
 
   // ─── Lecteur ───
   var dlg = $('mtDialog'), vid = $('mtVideo'), cur = null;
+  // Lecteur ouvert : <dialog> natif (dlg.open) ou lecteur de secours (attribut « open »)
+  var estOuvert = function () { return !!dlg.open || dlg.hasAttribute('open'); };
   var res = function (x) { return x.c.indexOf('TUT-TP-') === 0 ? '<span class="mt-res">🔒 Le TP à faire est réservé aux abonnés</span>' : ''; };
   var prix = function (x) { return x.px ? '<span class="mt-prix"><b>' + F(x.px) + '</b> · abonnement annuel</span>' : ''; };
   function cta(x, classe) {
@@ -120,7 +122,7 @@
     $('mtPartage').hidden = !partageable;
     if (partageable) $('mtWhatsApp').href = 'https://wa.me/?text=' + encodeURIComponent(x.t + ' — ' + ORIGINE + x.u);
     if (x.i) vid.poster = x.i; else vid.removeAttribute('poster');
-    if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else { dlg.setAttribute('open', ''); dlg.classList.add('mt-dialog--secours'); } }
+    if (!estOuvert()) { if (dlg.showModal) dlg.showModal(); else { dlg.setAttribute('open', ''); dlg.classList.add('mt-dialog--secours'); } }
     if (partageable) { remplacerAdresse(x.u); document.title = x.t + ' — Médiathèque EduWeb'; }
     if (src) { var p = vid.play(); if (p && p.catch) p.catch(function () {}); }
   }
@@ -257,13 +259,13 @@
     return m ? m[1].toUpperCase() : '';
   };
   window.addEventListener('popstate', function () {
-    var chemin = location.pathname;
+    var chemin = location.pathname.replace(/(.)\/+$/, '$1'); // « /mediatheque/capsules/ » = « /mediatheque/capsules »
     var code = codeDeChemin(chemin);
     if (code && parCode[code]) { ouvrir(parCode[code]); return; }
     // D'abord la rubrique de l'adresse (l'adresse ne change pas), puis la fermeture du lecteur
     var onglet = document.querySelector('#mtOnglets button[data-url="' + chemin.replace(/"/g, '') + '"]')
       || document.querySelector('#mtOnglets button[data-rub=""]');
     if (onglet && onglet !== ongletActif()) choisirRubrique(onglet);
-    if (dlg.open) fermer();
+    if (estOuvert()) fermer();
   });
 })();

@@ -73,7 +73,7 @@
       <button type="button" data-rub="" data-url="/mediatheque" data-titre="<%= locals.titrePage || '' %>" aria-pressed="<%= !actif %>">Tout</button>
       <% rubriques.forEach(function (r) { %><button type="button" data-rub="<%= r.prefixe %>" data-url="<%= r.adresse %>" data-titre="<%= r.titre %> — Médiathèque EduWeb" aria-pressed="<%= actif === r.prefixe %>"><%= r.titre %></button><% }) %>
     </div>
-    <% if (locals.indisponible) { %><p class="mt-indispo" role="status">Cette vidéo est momentanément indisponible. Reviens dans quelques minutes, avec le même lien.</p><% } %>
+    <% if (locals.indisponible) { %><p class="mt-indispo" role="status"><%= indisponible === 'rubrique' ? 'Les vidéos de cette rubrique sont momentanément indisponibles.' : 'Cette vidéo est momentanément indisponible.' %> Reviens dans quelques minutes, avec le même lien.</p><% } %>
     <p class="mt-nb" id="mtNb" aria-live="polite"><%= nombre %> vidéo<%= nombre > 1 ? 's' : '' %></p>
     <p class="mt-sr" id="mtAnnonce" role="status" aria-live="polite"></p>
 
