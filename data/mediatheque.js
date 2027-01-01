@@ -13,7 +13,8 @@
 //
 // Champs : code, titre, texte, cycle ('0' primaire, '1' 6e-3e, '2' 2nde-Tle, '' sans cycle),
 // discipline, cours (cours à acheter, « un cours » si général, '' si aucun), prix (FCFA, abonnement
-// annuel), acces ('P' public, 'R' réservé aux élèves-professeurs), duree, publieLe (ISO, facultatif : parution),
+// annuel), acces ('P' public, 'R' réservé aux élèves-professeurs), duree, vignetteV (version de la vignette,
+// à augmenter quand on la remplace), publieLe (ISO, facultatif : parution),
 // retireLe (ISO, facultatif : retrait, pour une annonce datée qui deviendrait fausse), masque (raison : vidéo
 // gardée au catalogue mais jamais affichée).
 //
@@ -65,8 +66,9 @@ const VIDEOS = [
   { code: 'TUT-TP-04', titre: 'Le dosage pH-métrique', texte: 'Le TP complet, de la burette à la courbe.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie Terminale', prix: 10000, acces: 'P', duree: '7:39' },
   // Nouvelle version (voix de l'auteur), validée par l'utilisateur le 1er janvier 2027
   { code: 'TUT-TP-05', titre: 'Acide chlorhydrique et zinc', texte: 'Un gaz qui s’arrête : mesure son volume.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '2:55' },
-  // Nouvelles versions validées par l'utilisateur le 1er janvier 2027 (Lune : phases corrigées)
-  { code: 'TUT-TP-06', titre: 'L’électrolyse de l’eau', texte: 'Deux gaz, un rapport de deux.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '2:55' },
+  // Nouvelles versions validées par l'utilisateur le 1er janvier 2027 (Lune : phases corrigées ;
+  // Électrolyse : version 2 avec la bûchette et la flamme des tests des gaz, nouvelle vignette)
+  { code: 'TUT-TP-06', titre: 'L’électrolyse de l’eau', texte: 'Deux gaz, un rapport de deux.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '2:55', vignetteV: 2 },
   { code: 'TUT-TP-07', titre: 'Phases de la Lune et éclipses', texte: 'Observe la Lune depuis la Terre.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 4e', prix: 5000, acces: 'P', duree: '4:40' },
   // Gardée à la demande de l'utilisateur (« La vidéo des jeux de janvier est importante. La garder. »).
   // Calendrier des tests et jeux de janvier à juin 2027 (dernier rendez-vous : samedi 5 juin, jusqu'à 23 h 59 GMT)

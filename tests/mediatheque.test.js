@@ -88,7 +88,7 @@ test('vidéo à la une : la leçon de PC 3e dès sa parution, sinon le TP de dis
   assert.equal(mt.aLaUne(mt.visibles(d('2027-01-01T15:00:00Z'), MEDIAS)).video.code, 'TUT-TP-02');
   const une = mt.aLaUne(mt.visibles(d('2027-01-21T12:00:00Z'), MEDIAS));
   assert.equal(une.video.code, 'PUB-LEC-04');
-  assert.equal(une.image, '/images/mediatheque/une.webp');
+  assert.equal(une.image, '/images/mediatheque/une.webp?v=1');
 });
 
 function rendre(quand) {

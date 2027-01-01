@@ -25,7 +25,7 @@
     </div>
     <% if (une) { %>
       <button type="button" class="mt-vue" data-c="<%= une.video.code %>" aria-label="Regarder : <%= une.video.titre %>">
-        <img src="<%= une.image %>?v=1" alt="" width="1100" height="618">
+        <img src="<%= une.image %>" alt="" width="1100" height="618">
         <span class="mt-lec"><i></i></span>
       </button>
     <% } %>
@@ -58,7 +58,7 @@
             <% r.videos.forEach(function (v) { var ouverte = v.acces === 'P'; %>
               <article class="mt-carte<%= ouverte ? '' : ' mt-carte--fermee' %>" data-c="<%= v.code %>">
                 <button type="button" class="mt-carte__im" data-c="<%= v.code %>" aria-label="<%= ouverte ? 'Regarder' : 'Voir comment ouvrir' %> : <%= v.titre %>">
-                  <img loading="lazy" src="<%= v.vignette %>?v=1" alt="" width="640" height="360">
+                  <img loading="lazy" src="<%= v.vignette %>" alt="" width="640" height="360">
                   <% if (ouverte) { %><span class="mt-lec"><i></i></span><% } else { %><span class="mt-cad">🔒 Réservé aux élèves-professeurs</span><% } %>
                   <% if (v.duree) { %><span class="mt-du"><%= v.duree %></span><% } %>
                 </button>
