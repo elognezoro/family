@@ -13,8 +13,10 @@ router.get('/:fichier', async (req, res, next) => {
   try {
     const jpeg = await mt.vignetteEnJpeg(m[1]);
     if (!jpeg) return next();
-    // Adresse versionnée : l'image de cette adresse ne change jamais (nouvelle vignette = nouvelle version)
-    res.set('Cache-Control', m[2] ? 'public, max-age=2592000, s-maxage=31536000, immutable' : 'public, max-age=86400, s-maxage=604800');
+    // Adresse de la version actuelle : son image ne change jamais (nouvelle vignette = nouvelle version).
+    // Autre version (ancienne, ou pas encore décidée) : vignette actuelle, gardée moins longtemps.
+    const actuelle = m[2] === `.v${mt.versionVignette(m[1])}`;
+    res.set('Cache-Control', actuelle ? 'public, max-age=2592000, s-maxage=31536000, immutable' : 'public, max-age=86400, s-maxage=604800');
     res.type('jpg').send(jpeg);
   } catch (e) {
     console.warn('[mediatheque] vignette JPEG :', e.message);

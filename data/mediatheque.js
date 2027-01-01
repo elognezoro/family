@@ -14,7 +14,7 @@
 // Champs : code, titre, texte, cycle ('0' primaire, '1' 6e-3e, '2' 2nde-Tle, '' sans cycle),
 // discipline, cours (cours à acheter, « un cours » si général, '' si aucun), prix (FCFA, abonnement
 // annuel), acces ('P' public, 'R' réservé aux élèves-professeurs), duree, vignetteV (version de la vignette,
-// à augmenter quand on la remplace), publieLe (ISO, facultatif : parution),
+// à augmenter quand on la remplace, puis relancer node scripts/mediatheque-vignettes-apercu.js), publieLe (ISO, facultatif : parution),
 // retireLe (ISO, facultatif : retrait, pour une annonce datée qui deviendrait fausse), masque (raison : vidéo
 // gardée au catalogue mais jamais affichée).
 //

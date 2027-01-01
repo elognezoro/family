@@ -8,6 +8,7 @@
 // la vidéo parue. Une vidéo programmée (parcours de leçon) reste ainsi introuvable avant sa date.
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const data = require('../data/mediatheque');
 
 const PREFIXE_BLOB = 'eduweb/mediatheque/';
@@ -195,47 +196,59 @@ function partage(base, { video, rubrique, liste, une } = {}) {
   };
 }
 
-// Vignette en JPEG pour les aperçus de liens (toutes les applications ne lisent pas le WebP) :
-// fichier préparé à l'avance (scripts/mediatheque-vignettes-apercu.js), lu tel quel ; conversion par
-// sharp seulement à défaut. Gardée en mémoire par instance. null si la vidéo n'a pas de vignette.
+// Vignette en JPEG pour les aperçus de liens (toutes les applications ne lisent pas le WebP).
+// Fichier préparé à l'avance (scripts/mediatheque-vignettes-apercu.js) servi tel quel, seulement s'il
+// vient de la vignette actuelle : même version et même empreinte de la WebP (apercu/manifeste.json).
+// Sinon (vignette remplacée sans relancer le script), conversion de la vignette actuelle par sharp :
+// jamais d'ancienne image sous une nouvelle adresse. Gardée en mémoire par instance et par version.
+// null si la vidéo n'a pas de vignette.
 const DOSSIER_VIGNETTES = path.join(__dirname, '..', 'public', 'images', 'mediatheque');
+const versionVignette = (code) => {
+  const v = data.VIDEOS.find((x) => x.code === code);
+  return (v && v.vignetteV) || 1;
+};
+const empreinte = (octets) => crypto.createHash('sha256').update(octets).digest('hex');
+let manifeste;
+const lireManifeste = () => {
+  if (manifeste === undefined) {
+    try { manifeste = JSON.parse(fs.readFileSync(path.join(DOSSIER_VIGNETTES, 'apercu', 'manifeste.json'), 'utf8')); } catch { manifeste = {}; }
+  }
+  return manifeste;
+};
 const jpegs = new Map();
 async function vignetteEnJpeg(code) {
   if (!data.VIDEOS.some((v) => v.code === code)) return null;
-  if (jpegs.has(code)) return jpegs.get(code);
+  const cle = `${code}.v${versionVignette(code)}`;
+  if (jpegs.has(cle)) return jpegs.get(cle);
+  const source = path.join(DOSSIER_VIGNETTES, code + '.webp');
+  if (!fs.existsSync(source)) return null;
+  const webp = fs.readFileSync(source);
+  const prevu = lireManifeste()[code];
   const prete = path.join(DOSSIER_VIGNETTES, 'apercu', code + '.jpg');
-  let jpeg = null;
-  if (fs.existsSync(prete)) jpeg = fs.readFileSync(prete);
-  else {
-    const source = path.join(DOSSIER_VIGNETTES, code + '.webp');
-    if (!fs.existsSync(source)) return null;
+  let jpeg;
+  if (prevu && prevu.v === versionVignette(code) && prevu.webp === empreinte(webp) && fs.existsSync(prete)) {
+    jpeg = fs.readFileSync(prete);
+  } else {
     const sharp = require('sharp'); // chargement paresseux, comme /api/sante/images
-    jpeg = await sharp(source).flatten({ background: '#ffffff' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+    jpeg = await sharp(webp).flatten({ background: '#ffffff' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
   }
-  jpegs.set(code, jpeg);
+  jpegs.set(cle, jpeg);
   return jpeg;
 }
 
 // Aperçu du lien d'après le catalogue seul, sans lire la base ni le stockage : pour les robots
 // d'aperçu (WhatsApp, Facebook…), qui abandonnent la vignette si la page tarde, et pour une vidéo
-// parue mais momentanément sans fichier. null (404), { rediriger, statut }, ou { titre, partage }.
-function apercuCatalogue(base, { ref, rub } = {}, maintenant = new Date()) {
-  const avant = avantLecture({ ref, rub }, maintenant);
+// parue mais momentanément sans fichier. Mêmes règles que la page (cible), les fichiers vidéo étant
+// supposés présents. null (404), { rediriger, statut }, ou { video, rubrique, partage }.
+const TOUS_PRESENTS = new Proxy({}, { get: () => ({ H: '1' }) });
+function apercuCatalogue(base, demande = {}, maintenant = new Date()) {
+  const avant = avantLecture(demande, maintenant);
   if (avant !== undefined) return avant;
-  const liste = data.VIDEOS.filter((v) => attendue(v, maintenant))
-    .map((v) => ({ ...v, adresse: adresseVideo(v), vignette: vignette(v.code) }));
-  if (ref !== undefined) {
-    const v = liste.find((x) => x.code === codeDeReference(ref)); // trouvée : avantLecture l'a vérifié
-    if (`${PAGE}/video/${ref}` !== v.adresse) return { rediriger: v.adresse, statut: 301 };
-    return { titre: `${v.titre} — Médiathèque EduWeb`, partage: partage(base, { video: v }) };
-  }
-  if (rub !== undefined) {
-    const r = data.RUBRIQUES.find((x) => x.slug === String(rub).toLowerCase());
-    if (!liste.some((v) => v.code.startsWith(r.prefixe + '-'))) return { rediriger: PAGE, statut: 302 };
-    if (rub !== r.slug) return { rediriger: adresseRubrique(r), statut: 301 };
-    return { titre: `${r.titre} — Médiathèque EduWeb`, partage: partage(base, { rubrique: r, liste }) };
-  }
-  return { titre: 'Médiathèque EduWeb : leçons filmées, capsules et TP', partage: partage(base, { liste, une: aLaUne(liste) }) };
+  const liste = visibles(maintenant, TOUS_PRESENTS);
+  const c = cible(liste, demande, maintenant);
+  if (!c || c.rediriger) return c;
+  const { video, rubrique } = c;
+  return { video, rubrique, partage: partage(base, { video, rubrique, liste, une: aLaUne(liste) }) };
 }
 
 function aLaUne(liste) {
@@ -309,5 +322,5 @@ module.exports = {
   visibles, rubriques, aLaUne, disciplines, fcfa, medias, lireListe, viderCache, PREFIXE_BLOB,
   vues, compterVue, libelleVues, CLE_VUES, apercuAccueil,
   slug, adresseVideo, adresseRubrique, codeDeReference, cible, avantLecture, partage, vignetteEnJpeg, vignette,
-  vignetteJpeg, apercuCatalogue,
+  vignetteJpeg, versionVignette, apercuCatalogue,
 };

@@ -103,11 +103,18 @@ test('adresses inconnues ou mal encodées : 404 (jamais 500), sans lire la base'
   assert.equal(lecturesBase, avant);
 });
 
-test('vignette JPEG : adresse versionnée gardée longtemps ; ancienne adresse encore servie', async () => {
+test('vignette JPEG : adresse de la version actuelle gardée longtemps ; autres adresses encore servies', async () => {
   const v = await get('/mediatheque/vignette/CAP-01.v1.jpg');
   assert.equal(v.status, 200);
   assert.equal(v.headers.get('content-type'), 'image/jpeg');
   assert.equal(v.headers.get('cache-control'), 'public, max-age=2592000, s-maxage=31536000, immutable');
+  const tt = await get('/mediatheque/vignette/TUT-TP-06.v3.jpg');
+  assert.equal(tt.headers.get('cache-control'), 'public, max-age=2592000, s-maxage=31536000, immutable', 'vignetteV: 3');
+  for (const autre of ['/mediatheque/vignette/TUT-TP-06.v2.jpg', '/mediatheque/vignette/CAP-01.v99.jpg']) {
+    const a = await get(autre);
+    assert.equal(a.status, 200, autre);
+    assert.equal(a.headers.get('cache-control'), 'public, max-age=86400, s-maxage=604800', autre + ' : pas gardée un an');
+  }
   const r = await get('/mediatheque/vignette/CAP-01.jpg?v=1');
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'image/jpeg');
@@ -134,9 +141,55 @@ test('panne du stockage : l’adresse partagée est gardée (503, « momentaném
 
 const ROBOTS = {
   WhatsApp: 'WhatsApp/2.24.1.6 A',
+  'WhatsApp iOS': 'WhatsApp/2.23.20.79 i',
+  Signal: 'WhatsApp/2',
   Facebook: 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+  iMessage: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0',
   Telegram: 'TelegramBot (like TwitterBot)',
+  X: 'Twitterbot/1.0',
+  LinkedIn: 'LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)',
+  Slack: 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+  Discord: 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)',
+  Teams: 'Mozilla/5.0 (Windows NT 6.1; WOW64) SkypeUriPreview Preview/0.5 skype-url-preview@microsoft.com',
+  Pinterest: 'Pinterest/0.2 (+https://www.pinterest.com/bot.html)',
+  Snapchat: 'Snap URL Preview Service; bot; snapchat; https://developers.snap.com/robots',
+  Bluesky: 'Mozilla/5.0 (compatible; Bluesky Cardyb/1.1; +mailto:support@bsky.app)',
+  Mastodon: 'http.rb/5.1.1 (Mastodon/4.2.1; +https://mastodon.social/)',
 };
+// Navigateurs intégrés aux applications : de vrais visiteurs, qui doivent recevoir la vraie page
+const NAVIGATEURS = {
+  'Chrome Android': 'Mozilla/5.0 (Linux; Android 14; SM-A155F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+  'Snapchat iOS': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Snapchat/13.10.0.38 (like Safari/8618.2.12.10.5, panda)',
+  'Snapchat Android': 'Mozilla/5.0 (Linux; Android 13; SM-A135F Build/TP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/125.0 Mobile Safari/537.36 Snapchat/12.85.0.40 (SM-A135F; Android 13#A135FXXS5CXD1#33; gzip; )',
+  'Pinterest iOS': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [Pinterest/iOS]',
+  'Pinterest Android': 'Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/UQ1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36 [Pinterest/Android]',
+  'Facebook Android': 'Mozilla/5.0 (Linux; Android 14; SM-A546B Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/470.0.0.43.109;]',
+  'Instagram iOS': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 337.0.3.23.54 (iPhone14,5; iOS 17_5; fr_FR; fr; scale=3.00; 1170x2532; 618023787)',
+  'LinkedIn iOS': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [LinkedInApp]/9.29.8',
+  'TikTok Android': 'Mozilla/5.0 (Linux; Android 14; Infinix X6833B Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36 trill_350003 BytedanceWebview/d8a21c6',
+};
+test('navigateurs intégrés (Snapchat, Pinterest, Facebook, Instagram…) : la vraie page, avec le lecteur', async () => {
+  for (const [nom, ua] of Object.entries(NAVIGATEURS)) {
+    const r = await get('/mediatheque/video/cap-01-le-pendule-elastique', ua);
+    assert.equal(r.status, 200, nom);
+    assert.equal((await r.json()).videoActive, 'CAP-01', nom + ' : vraie page');
+  }
+  // « ?lecteur » (lien « Regarder » de la page d'aperçu) : la vraie page, même pour un robot
+  const j = await (await get('/mediatheque/video/cap-01-le-pendule-elastique?lecteur', ROBOTS.WhatsApp)).json();
+  assert.equal(j.videoActive, 'CAP-01');
+});
+
+test('rubrique dont les cartes visibles sont réservées : même réponse au robot qu’au visiteur', async () => {
+  data.VIDEOS.push({ code: 'PUB-DIS-98', titre: 'Essai réservé', texte: '', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'R', duree: '' });
+  try {
+    const visiteur = await get('/mediatheque/decouvrir-une-discipline', NAVIGATEURS['Chrome Android']);
+    assert.equal(visiteur.status, 200);
+    const robot = await get('/mediatheque/decouvrir-une-discipline', ROBOTS.WhatsApp);
+    assert.equal(robot.status, 200);
+    assert.match(await robot.text(), /og:url" content="[^"]+\/mediatheque\/decouvrir-une-discipline"/);
+    assert.equal((await get('/mediatheque/Decouvrir-une-discipline', ROBOTS.WhatsApp)).status, 301);
+  } finally { data.VIDEOS.pop(); }
+});
 test('robots d’aperçu : balises tout de suite, sans lire la base ni le stockage, jamais gardées par le CDN', async () => {
   for (const [nom, ua] of Object.entries(ROBOTS)) {
     const avant = [lecturesBase, lecturesStockage];

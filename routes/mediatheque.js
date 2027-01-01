@@ -19,14 +19,21 @@ const baseLiens = (req) => (process.env.VERCEL_ENV === 'preview' && /\.vercel\.a
 
 // Robots des applications de partage : ils lisent les balises de l'aperçu et abandonnent la vignette
 // si la page tarde (WhatsApp la prépare depuis le téléphone qui partage, avec un délai court).
-const ROBOT_APERCU = /facebookexternalhit|facebookcatalog|meta-externalagent|Facebot|WhatsApp|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterest|redditbot|Embedly|Iframely|vkShare|Viber|Snapchat|Mastodon|Bluesky/i;
+// Jetons des robots seulement, jamais ceux des navigateurs intégrés aux applications (Snapchat, Pinterest,
+// Facebook, Instagram…), dont les visiteurs doivent recevoir la vraie page et son lecteur.
+// WhatsApp/… : WhatsApp, et Signal qui se présente ainsi ; facebookexternalhit : Facebook, Instagram,
+// Messenger et iMessage ; Snap URL Preview : Snapchat ; Pinterest/0. : Pinterest ; Cardyb : Bluesky.
+const ROBOT_APERCU = /^WhatsApp\/|facebookexternalhit|facebookcatalog|\bFacebot\b|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterestbot|^Pinterest\/0\.|Snap URL Preview|redditbot|Embedly|Iframely|vkShare|\(Mastodon\/|Cardyb/i;
+const estRobotApercu = (req) => ROBOT_APERCU.test(req.get('user-agent') || '') && !('lecteur' in req.query);
+const titreDe = (video, rubrique) => video ? `${video.titre} — Médiathèque EduWeb` : rubrique ? `${rubrique.titre} — Médiathèque EduWeb` : TITRE;
 
 async function afficher(req, res, demande) {
   const maintenant = new Date();
   // Robot d'aperçu : balises tout de suite, d'après le catalogue seul (ni base, ni stockage).
   // Jamais gardée par le cache de Vercel (private) : les visiteurs reçoivent toujours la vraie page.
   res.vary('User-Agent'); // réponse différente pour les robots d'aperçu
-  if (ROBOT_APERCU.test(req.get('user-agent') || '')) {
+  // « ?lecteur » : la vraie page, même pour un robot (lien « Regarder » de la page d'aperçu)
+  if (estRobotApercu(req)) {
     const a = mt.apercuCatalogue(baseLiens(req), demande, maintenant);
     if (!a) return false;
     if (a.rediriger) {
@@ -35,7 +42,7 @@ async function afficher(req, res, demande) {
       return true;
     }
     res.set('Cache-Control', 'private, no-cache');
-    res.render('mediatheque-apercu', { layout: false, title: a.titre, partage: a.partage });
+    res.render('mediatheque-apercu', { layout: false, title: titreDe(a.video, a.rubrique), partage: a.partage });
     return true;
   }
   // Adresse inconnue ou vidéo non parue : réponse tout de suite, sans lire la base ni le stockage
@@ -64,7 +71,7 @@ async function afficher(req, res, demande) {
   }));
   const rubs = mt.rubriques(liste), une = mt.aLaUne(liste);
   res.render('mediatheque', {
-    title: video ? `${video.titre} — Médiathèque EduWeb` : rubrique ? `${rubrique.titre} — Médiathèque EduWeb` : TITRE,
+    title: titreDe(video, rubrique),
     bodyClass: 'page-mediatheque',
     // Vidéo momentanément sans fichier : aperçu d'après le catalogue (le lien partagé garde sa vignette)
     partage: choix.indisponible ? ((mt.apercuCatalogue(base, demande, maintenant) || {}).partage || null) : mt.partage(base, { video, rubrique, liste, une }),

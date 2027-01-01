@@ -14,7 +14,8 @@
   <h1><%= partage.titre %></h1>
   <p><%= partage.description %></p>
   <% if (partage.image) { %><p><img src="<%= partage.image %>" alt="<%= partage.titre %>" width="640" height="360"></p><% } %>
-  <p><a href="<%= partage.url %>">Regarder sur la médiathèque EduWeb</a></p>
+  <%# « ?lecteur » : la vraie page, si un visiteur arrive ici par erreur %>
+  <p><a href="<%= partage.url %>?lecteur">Regarder sur la médiathèque EduWeb</a></p>
   <p>© EduWeb – reproduction interdite</p>
 </body>
 </html>
