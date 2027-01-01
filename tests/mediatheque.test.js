@@ -44,8 +44,8 @@ test('parcours de leçon : chacun à sa date de publication sur les réseaux, à
 });
 
 // Vidéos non conformes supprimées de la médiathèque (fiche, vignette et fichier) le 1er janvier 2027
-// TUT-TP-05 et TUT-PLT-03 sont revenues dans leur nouvelle version ; les autres vidéos à refaire suivront
-const SUPPRIMEES = ['TUT-PLT-01', 'TUT-PLT-04', 'TUT-TP-06', 'TUT-TP-07', 'PUB-PLT-01', 'PUB-PLT-02', 'ANN-01', 'PUB-DIS-01', 'PUB-DIS-02', 'PUB-DIS-03', 'PUB-DIS-04'];
+// TUT-TP-05, TUT-PLT-03 et TUT-PLT-01 sont revenues dans leur nouvelle version ; les autres vidéos à refaire suivront
+const SUPPRIMEES = ['TUT-PLT-04', 'TUT-TP-06', 'TUT-TP-07', 'PUB-PLT-01', 'PUB-PLT-02', 'ANN-01', 'PUB-DIS-01', 'PUB-DIS-02', 'PUB-DIS-03', 'PUB-DIS-04'];
 
 test('pas de lecteur vide ; carte réservée ou masquée : jamais d’adresse de fichier', () => {
   const l = mt.visibles(d('2027-02-01T00:00:00Z'), MEDIAS);
@@ -69,7 +69,7 @@ test('vidéos non conformes supprimées : ni fiche, ni vignette', () => {
     assert.ok(!data.VIDEOS.some((v) => v.code === c), c + ' : fiche supprimée');
     assert.ok(!fs.existsSync(path.join(__dirname, '..', 'public', 'images', 'mediatheque', c + '.webp')), c + ' : vignette supprimée');
   }
-  assert.equal(data.VIDEOS.length, 25, '22 vidéos conformes, TUT-TP-05 et TUT-PLT-03 refaites, la vidéo des jeux');
+  assert.equal(data.VIDEOS.length, 26, '22 vidéos conformes, TUT-TP-05, TUT-PLT-03 et TUT-PLT-01 refaites, la vidéo des jeux');
   data.VIDEOS.forEach((v) => assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', 'images', 'mediatheque', v.code + '.webp')), v.code + ' : vignette présente'));
 });
 
