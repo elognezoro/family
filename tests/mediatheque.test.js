@@ -21,9 +21,13 @@ const d = (iso) => new Date(iso);
 test('catalogue : l’atelier reste fermé, les tests et jeux disparaissent après leur dernier rendez-vous', () => {
   const tous = codes(data.VIDEOS);
   assert.ok(tous.includes('TUT-TP-03') && tous.includes('ANN-02'));
+  // Fiche des jeux démasquée le temps du test (elle attend la décision de l'utilisateur)
+  const fiche = data.VIDEOS.find((v) => v.code === 'ANN-02'), masque = fiche.masque;
+  delete fiche.masque;
   const jeux = (quand) => codes(mt.visibles(d(quand), MEDIAS)).includes('ANN-02');
   assert.equal(jeux('2027-06-05T23:59:00Z'), true, 'samedi 5 juin : dernier rendez-vous');
   assert.equal(jeux('2027-06-06T00:00:00Z'), false, 'calendrier passé : la fiche n’est plus affichée');
+  fiche.masque = masque;
   assert.equal(data.VIDEOS.find((v) => v.code === 'TUT-PLT-04').acces, 'R');
   assert.equal(new Set(tous).size, tous.length, 'codes uniques');
   data.VIDEOS.forEach((v) => assert.ok(data.RUBRIQUES.some((r) => v.code.startsWith(r.prefixe + '-')), v.code + ' sans rubrique'));
@@ -64,8 +68,8 @@ test('liste du stockage : code et sens reconnus, le fichier le plus récent l’
   assert.deepEqual(m, { 'CAP-01': { H: 'u2' }, 'TUT-TP-01': { V: 'u3' }, 'PUB-LEC-04': { H: 'u4' } });
 });
 
-test('vidéo à la une : la leçon de PC 3e dès sa parution, sinon « Le labo dans ta poche »', () => {
-  assert.equal(mt.aLaUne(mt.visibles(d('2027-01-01T15:00:00Z'), MEDIAS)).video.code, 'PUB-PLT-01');
+test('vidéo à la une : la leçon de PC 3e dès sa parution, sinon le TP de distillation', () => {
+  assert.equal(mt.aLaUne(mt.visibles(d('2027-01-01T15:00:00Z'), MEDIAS)).video.code, 'TUT-TP-02');
   const une = mt.aLaUne(mt.visibles(d('2027-01-21T12:00:00Z'), MEDIAS));
   assert.equal(une.video.code, 'PUB-LEC-04');
   assert.equal(une.image, '/images/mediatheque/une.webp');
@@ -131,4 +135,13 @@ test('compteur de visionnage : une vue par vidéo publique et parue, pas deux fo
   assert.equal(await vue('site', '1.1.1.1'), false, 'code inconnu (la ligne « site » de SiteStat n’est jamais touchée)');
   assert.deepEqual(lignes, { 'video:CAP-01': 3 });
   assert.deepEqual(await mt.vues(prisma), { 'CAP-01': 3 });
+});
+
+test('seules les vidéos pédagogiques pas à pas commentées par une voix : sans voix, publicités et annonces masquées', () => {
+  const l = codes(mt.visibles(d('2027-02-01T00:00:00Z'), MEDIAS));
+  for (const c of ['TUT-TP-07', 'PUB-PLT-01', 'PUB-PLT-02', 'PUB-DIS-01', 'PUB-DIS-02', 'PUB-DIS-03', 'PUB-DIS-04', 'ANN-01', 'ANN-02']) {
+    assert.ok(!l.includes(c), c + ' masquée');
+    assert.ok(data.VIDEOS.find((v) => v.code === c).masque, c + ' : raison du masquage notée');
+  }
+  assert.ok(l.includes('TUT-TP-04') && l.includes('CAP-06') && l.includes('PUB-LEC-04'), 'vidéos commentées pas à pas présentes');
 });

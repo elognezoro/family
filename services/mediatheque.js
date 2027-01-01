@@ -53,7 +53,7 @@ const vignette = (code) => `/images/mediatheque/${code}.webp`;
 
 // Vidéos visibles, dans l'ordre du catalogue, avec leurs fichiers (public seulement)
 function visibles(maintenant, lesMedias) {
-  return data.VIDEOS.filter((v) => parue(v, maintenant)).map((v) => {
+  return data.VIDEOS.filter((v) => !v.masque && parue(v, maintenant)).map((v) => {
     if (v.acces !== 'P') return { ...v, h: '', v: '', vignette: vignette(v.code) }; // carte fermée, jamais de fichier
     const m = lesMedias[v.code] || {};
     return { ...v, h: m.H || '', v: m.V || '', vignette: vignette(v.code) };
