@@ -1,0 +1,110 @@
+<%# Médiathèque : statistiques des vues (demande de l'utilisateur, 2 janvier 2027) — administrateurs seulement %>
+<% var nb = function (n) { return Math.round(n || 0).toLocaleString('fr-FR').replace(/\s/g, '\u00a0'); };
+   var pc = function (x) { return x === null || x === undefined ? '—' : Math.round(x * 100) + '\u00a0%'; };
+   var t = stats.total;
+   var NOMS_PERIODES = { 7: '7 derniers jours', 30: '30 derniers jours', 90: '90 derniers jours', tout: 'Depuis le début' };
+   var maxJour = Math.max.apply(null, [1].concat(stats.parJour.map(function (j) { return j.vues; })));
+   // Vues détaillées illisibles (table absente, base injoignable) : « — » plutôt qu'un 0 trompeur
+   var d = function (texte) { return indisponible ? '—' : texte; }; %>
+<section class="container space mt-stats">
+  <div class="space__head">
+    <div>
+      <h1 class="space__title">🎬 Médiathèque : statistiques des vues</h1>
+      <p class="space__sub">Vues des vidéos de <a href="/mediatheque" target="_blank" rel="noopener">/mediatheque</a> : nombre, durée regardée, pays, appareil, genre et rôle des comptes connectés.</p>
+    </div>
+    <a href="/admin" class="btn btn--ghost btn--sm">← Tableau de bord</a>
+  </div>
+
+  <nav class="mt-stats__periodes" aria-label="Période">
+    <% Object.keys(NOMS_PERIODES).forEach(function (p) { %>
+      <a class="btn btn--sm <%= String(p) === periode ? 'btn--primary' : 'btn--ghost' %>" href="/admin/mediatheque?periode=<%= p %>"<% if (String(p) === periode) { %> aria-current="page"<% } %>><%= NOMS_PERIODES[p] %></a>
+    <% }) %>
+  </nav>
+
+  <% if (compteursIndisponibles) { %>
+    <div class="info-banner info-banner--warn">⚠️ Les compteurs n'ont pas pu être lus (base momentanément injoignable) : la carte « Vues au compteur » et la colonne « Compteur » sont incomplètes. Recharge la page dans un instant.</div>
+  <% } %>
+  <% if (indisponible === 'table') { %>
+    <div class="info-banner info-banner--warn">⏳ Les vues détaillées (durée, pays, appareil, genre) ne sont pas encore enregistrées : la table des vues n'existe pas encore. Seuls les compteurs sont affichés.</div>
+  <% } else if (indisponible) { %>
+    <div class="info-banner info-banner--warn">⚠️ Les vues détaillées n'ont pas pu être lues (base momentanément injoignable). Recharge la page dans un instant.</div>
+  <% } else if (!t.premiere) { %>
+    <div class="info-banner">ℹ️ Aucune vue détaillée sur cette période. Les détails sont enregistrés à chaque nouvelle vue depuis la mise en ligne des statistiques ; les compteurs, eux, comprennent aussi les vues d'avant.</div>
+  <% } else { %>
+    <div class="info-banner">ℹ️ Vues détaillées : <strong><%= NOMS_PERIODES[periode].toLowerCase() %></strong><% if (periode === 'tout') { %>, depuis le <%= dateAdmin(t.premiere) %><% } %>. Les compteurs (première carte) comprennent toutes les vues, y compris celles d'avant les statistiques.<% if (tronque) { %> Seules les <%= nb(maxVues) %> vues les plus récentes de la période sont prises en compte.<% } %></div>
+  <% } %>
+
+  <div class="kpi-grid mt-stats__kpi">
+    <div class="kpi"><div><div class="kpi__value"><%= compteursIndisponibles ? '—' : nb(t.compteur) %></div><div class="kpi__label">Vues au compteur (toutes)</div></div></div>
+    <div class="kpi"><div><div class="kpi__value"><%= d(nb(t.vues)) %></div><div class="kpi__label">Vues détaillées (période)</div></div></div>
+    <div class="kpi"><div><div class="kpi__value"><%= d(nb(t.videos)) %></div><div class="kpi__label">Vidéos vues (période)</div></div></div>
+    <div class="kpi"><div><div class="kpi__value"><%= d(dureeLisible(t.secondes)) %></div><div class="kpi__label">Temps total regardé</div></div></div>
+    <div class="kpi"><div><div class="kpi__value"><%= d(dureeLisible(t.moyenne)) %></div><div class="kpi__label">Durée moyenne par vue</div></div></div>
+    <div class="kpi"><div><div class="kpi__value"><%= d(pc(t.taux)) %></div><div class="kpi__label">Part moyenne de la vidéo vue</div></div></div>
+    <div class="kpi"><div><div class="kpi__value"><%= d(nb(t.completes)) %></div><div class="kpi__label">Vues complètes (90 % ou plus)</div></div></div>
+  </div>
+
+  <% if (stats.parJour.length && t.vues && !indisponible) { %>
+    <div class="panel">
+      <h2>Vues par jour</h2>
+      <div class="mt-stats__jours" role="img" aria-label="Vues par jour, du <%= stats.parJour[0].jour %> au <%= stats.parJour[stats.parJour.length - 1].jour %>">
+        <% stats.parJour.forEach(function (j) { %><div class="<%= j.vues ? '' : 'vide' %>" style="height: <%= j.vues ? Math.max(4, Math.round(j.vues / maxJour * 100)) : 2 %>%" title="<%= j.jour %> : <%= j.vues %> vue<%= j.vues > 1 ? 's' : '' %>, <%= dureeLisible(j.secondes) %>"></div><% }) %>
+      </div>
+      <div class="mt-stats__axe"><span><%= stats.parJour[0].jour %></span><span>au plus haut : <%= nb(maxJour) %> vue<%= maxJour > 1 ? 's' : '' %> par jour</span><span><%= stats.parJour[stats.parJour.length - 1].jour %></span></div>
+    </div>
+  <% } %>
+
+  <% var tableau = function (titre, lignes) { %>
+    <div class="panel" style="overflow-x:auto;">
+      <h2><%= titre %></h2>
+      <% if (!lignes.length) { %><p class="muted">Aucune vue détaillée.</p><% } else { %>
+      <table class="table">
+        <thead><tr><th></th><th>Vues</th><th>Part</th><th>Durée moyenne</th></tr></thead>
+        <tbody>
+          <% lignes.forEach(function (l) { %>
+            <tr>
+              <td><%= l.libelle %></td>
+              <td><%= nb(l.vues) %></td>
+              <td style="white-space:nowrap;"><div class="mt-stats__barre" title="<%= pc(l.part) %>"><span style="width: <%= Math.round(l.part * 100) %>%"></span></div> <%= pc(l.part) %></td>
+              <td style="white-space:nowrap;"><%= dureeLisible(l.moyenne) %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+      <% } %>
+    </div>
+  <% }; %>
+  <div class="mt-stats__grille">
+    <% tableau('Pays', stats.parPays); %>
+    <% tableau('Genre (comptes connectés)', stats.parGenre); %>
+    <% tableau('Appareil', stats.parAppareil); %>
+    <% tableau('Connexion', stats.parRole); %>
+    <% tableau('Arrivée', stats.parSource); %>
+    <% tableau('Format de la vidéo', stats.parFormat); %>
+    <% tableau('Rubrique', stats.parRubrique); %>
+    <% tableau('Discipline', stats.parDiscipline); %>
+  </div>
+
+  <div class="panel" style="overflow-x:auto;">
+    <h2>Par vidéo</h2>
+    <table class="table">
+      <thead><tr><th>Vidéo</th><th>Rubrique</th><th title="Toutes les vues, depuis le début">Compteur</th><th>Vues (période)</th><th>Temps regardé</th><th>Durée moyenne</th><th>Part regardée</th><th>Complètes</th></tr></thead>
+      <tbody>
+        <% stats.parVideo.forEach(function (v) { %>
+          <tr>
+            <td><strong><%= v.titre %></strong><br><span class="muted"><%= v.code %><% if (v.cours) { %> · <%= v.cours %><% } %></span></td>
+            <td><%= v.rubrique || '—' %></td>
+            <td><%= nb(v.compteur) %></td>
+            <td><%= nb(v.vues) %></td>
+            <td style="white-space:nowrap;"><%= v.vues ? dureeLisible(v.secondes) : '—' %></td>
+            <td style="white-space:nowrap;"><%= v.vues ? dureeLisible(v.moyenne) : '—' %></td>
+            <td><%= pc(v.taux) %></td>
+            <td><%= v.vues ? nb(v.completes) : '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="muted" style="font-size:.85rem;">Une vue est comptée après 3 secondes de lecture ; un même navigateur ne recompte pas la même vidéo avant 6 heures, une même connexion pas avant 2 minutes. Temps regardé : secondes réellement jouées pendant la vue (retours en arrière et « Revoir » compris, avances rapides exclues), y compris si la vidéo est rouverte dans les 6 heures. Part vue et vues complètes : part distincte de la vidéo vue (revoir un passage ne la fait pas monter). Jours : heure d'Abidjan (GMT). Pays déduit du réseau ; aucune adresse IP ni aucun nom n'est enregistré. Genre et rôle : seulement pour les visiteurs connectés à leur compte Family (genre indiqué dans le profil).</p>
+</section>

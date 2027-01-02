@@ -238,12 +238,20 @@ test('compteur de visionnage : une vue par vidéo publique et parue, pas deux fo
 });
 
 // Mini-environnement du lecteur pour les écouteurs du compteur (public/js/mediatheque.js)
-function lecteurSimule({ statut = 204, rejet = false, sansFetch = false, beacon = true, differe = false, sansStockage = false, stock = {} } = {}) {
+// Appareils : téléphone Android (défaut), iPad (Mac tactile, grand écran), Mac de bureau, iPhone en « site pour
+// ordinateur » (Mac tactile, petit écran)
+const APPAREILS = {
+  android: { ua: 'Mozilla/5.0 (Linux; Android 13) Mobile', touch: 5, ecran: { width: 412, height: 915 } },
+  ipad: { ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', touch: 5, ecran: { width: 820, height: 1180 } },
+  mac: { ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', touch: 0, ecran: { width: 1440, height: 900 } },
+  iphoneOrdi: { ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', touch: 5, ecran: { width: 390, height: 844 } },
+};
+function lecteurSimule({ statut = 204, rejet = false, sansFetch = false, beacon = true, differe = false, sansStockage = false, stock = {}, stockPartage = null, referrer = '', video = '', appareil = 'android' } = {}) {
   const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8').replace(/\r\n/g, '\n');
   const src = js.slice(js.indexOf('  var compteePourCetteOuverture = false'), js.indexOf('  // Pas de menu « Enregistrer la vidéo sous… »'));
-  const env = { appels: [], options: [], beacons: [], stock: { ...stock }, spans: {}, ecoutes: {}, enAttente: [] };
+  const env = { appels: [], options: [], beacons: [], stock: stockPartage || { ...stock }, spans: {}, ecoutes: {}, enAttente: [] };
   const on = (cible) => (t, fn) => { (env.ecoutes[cible + ':' + t] = env.ecoutes[cible + ':' + t] || []).push(fn); };
-  const vid = { currentTime: 0, duration: 60, paused: true, seeking: false, addEventListener: on('vid') };
+  const vid = { currentTime: 0, duration: 60, paused: true, seeking: false, currentSrc: '', addEventListener: on('vid') };
   const panne = () => { throw new Error('stockage indisponible'); };
   const localStorage = sansStockage ? { getItem: panne, setItem: panne, removeItem: panne }
     : { getItem: (k) => env.stock[k] ?? null, setItem: (k, v) => { env.stock[k] = String(v); }, removeItem: (k) => { delete env.stock[k]; } };
@@ -251,17 +259,29 @@ function lecteurSimule({ statut = 204, rejet = false, sansFetch = false, beacon 
     env.appels.push([url, o.method, String(o.body)]);
     env.options.push({ keepalive: o.keepalive, credentials: o.credentials });
     if (rejet) return Promise.reject(new Error('réseau'));
-    if (differe) return new Promise((ok) => { env.enAttente.push(() => ok({ status: statut })); });
-    return Promise.resolve({ status: statut });
+    if (url.endsWith('/duree')) return Promise.resolve({ status: 204 });
+    const reponse = { status: statut };
+    if (differe) return new Promise((ok) => { env.enAttente.push(() => ok(reponse)); });
+    return Promise.resolve(reponse);
   };
-  const navigator = { sendBeacon: (url, corps) => { env.beacons.push([url, String(corps)]); return beacon; } };
-  const document = { querySelectorAll: (sel) => { const c = /data-vues="([^"]+)"/.exec(sel)[1]; env.spans[c] = env.spans[c] || [{ lastChild: { textContent: ' 0 vue' } }]; return env.spans[c]; } };
-  const f = new Function('vid', 'localStorage', 'fetch', 'navigator', 'document', 'window', 'URLSearchParams',
-    'var cur = null;\n' + src + '\nreturn function (x) { cur = x; nouvelleOuverture(); };');
-  const ouvrir = f(vid, localStorage, fetch, navigator, document, { fetch }, URLSearchParams);
+  const navigator = {
+    sendBeacon: (url, corps) => { env.beacons.push([url, String(corps)]); return beacon; },
+    userAgent: APPAREILS[appareil].ua,
+    maxTouchPoints: APPAREILS[appareil].touch,
+  };
+  const document = {
+    referrer, visibilityState: 'visible', addEventListener: on('document'),
+    querySelectorAll: (sel) => { const c = /data-vues="([^"]+)"/.exec(sel)[1]; env.spans[c] = env.spans[c] || [{ lastChild: { textContent: ' 0 vue' } }]; return env.spans[c]; },
+  };
+  env.document = document;
+  const f = new Function('vid', 'localStorage', 'fetch', 'navigator', 'document', 'window', 'location', 'CFG', 'URL', 'URLSearchParams',
+    'var cur = null;\n' + src + '\nreturn function (x) { cur = x; nouvelleOuverture(x); };');
+  const ouvrir = f(vid, localStorage, fetch, navigator, document, { fetch, addEventListener: on('window'), screen: APPAREILS[appareil].ecran, crypto: require('crypto').webcrypto },
+    { origin: 'https://family.eduweb.ci' }, { video }, URL, URLSearchParams);
   env.ouvrir = (x) => { vid.paused = true; ouvrir(x); }; // nouvelle source : lecteur à l'arrêt jusqu'à « play »
   env.vid = vid;
-  const emettre = (t) => (env.ecoutes['vid:' + t] || []).forEach((fn) => fn());
+  const emettre = (t, cible = 'vid') => (env.ecoutes[cible + ':' + t] || []).forEach((fn) => fn());
+  env.emettre = emettre;
   const attendre = () => new Promise((ok) => setImmediate(ok));
   // Lecture de a à b secondes, par pas de 0,25 s (comme timeupdate) ; « play » seulement au départ d'une pause
   env.lire = async (a, b) => {
@@ -274,13 +294,17 @@ function lecteurSimule({ statut = 204, rejet = false, sansFetch = false, beacon 
   env.deplacer = async (t) => { vid.seeking = true; emettre('seeking'); vid.currentTime = t; emettre('timeupdate'); vid.seeking = false; emettre('timeupdate'); await attendre(); };
   env.repondre = async () => { env.enAttente.splice(0).forEach((ok) => ok()); await attendre(); await attendre(); };
   env.affiche = (c) => (env.spans[c] ? env.spans[c][0].lastChild.textContent.replace(/\u00a0/g, ' ') : null);
-  env.vues = () => env.appels.filter((a) => a[0] === '/mediatheque/vue').map((a) => a[2].replace(/&n=[a-z0-9]*/, ''));
+  env.vues = () => env.appels.filter((a) => a[0] === '/mediatheque/vue').map((a) => a[2].replace(/&n=[a-z0-9]*/, '').replace(/&v=v[a-z0-9]{24}/, ''));
+  // Identifiant choisi par la page pour la k-ième vue envoyée
+  env.idVue = (k = 0) => new URLSearchParams(env.appels.filter((a) => a[0] === '/mediatheque/vue')[k][2]).get('v');
+  env.duree = (k, s, p) => 'id=' + env.idVue(k) + '&s=' + s + '&p=' + p;
+  env.durees = () => env.beacons.filter((b) => b[0] === '/mediatheque/vue/duree').map((b) => b[1]);
   return env;
 }
 
 test('compteur côté page : 3 s de lecture réelle, nombre augmenté si le serveur a compté la vue (204), 6 h par navigateur', async () => {
   const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8');
-  assert.match(js, /function ouvrir\(x\) \{\s+cur = x;\s+nouvelleOuverture\(\);/, 'chaque ouverture remet le compteur à zéro');
+  assert.match(js, /function ouvrir\(x\) \{\s+cur = x;\s+nouvelleOuverture\(x\);/, 'chaque ouverture remet le compteur à zéro et ouvre une séance');
   // Lecture réelle de 3 s, vue comptée : une requête (keepalive, sans sendBeacon), nombre affiché + 1
   let e = lecteurSimule();
   const cap = { c: 'CAP-01', a: 'P', n: 4 };
@@ -288,7 +312,7 @@ test('compteur côté page : 3 s de lecture réelle, nombre augmenté si le serv
   await e.lire(0, 2.75);
   assert.equal(e.vues().length, 0, 'moins de 3 s : rien');
   await e.lire(3, 3.25);
-  assert.deepEqual(e.vues(), ['code=CAP-01']);
+  assert.deepEqual(e.vues(), ['code=CAP-01&f=H&s=site']);
   assert.deepEqual(e.options[0], { keepalive: true, credentials: 'same-origin' });
   assert.equal(e.beacons.length, 0, 'pas de sendBeacon en plus');
   assert.equal(e.affiche('CAP-01'), ' 5 vues');
@@ -297,7 +321,8 @@ test('compteur côté page : 3 s de lecture réelle, nombre augmenté si le serv
   // Identifiant aléatoire du navigateur, gardé d'une ouverture à l'autre
   const id = e.stock.mtNav;
   assert.match(id, /^[a-z0-9]{8,32}$/);
-  assert.equal(e.appels[0][2], 'code=CAP-01&n=' + id);
+  assert.match(e.idVue(0), /^v[a-z0-9]{24}$/, 'identifiant de la vue choisi par la page');
+  assert.equal(e.appels[0][2], 'code=CAP-01&n=' + id + '&f=H&s=site&v=' + e.idVue(0));
   await e.lire(3.5, 10);
   assert.equal(e.vues().length, 1, 'une seule vue par ouverture');
   e.ouvrir(cap); await e.lire(0, 4);
@@ -361,6 +386,11 @@ test('compteur côté page : 3 s de lecture réelle, nombre augmenté si le serv
   assert.equal(e.stock['mtVue:CAP-02'], undefined, 'repère retiré');
   e.ouvrir(v2); await e.lire(0, 3.5);
   assert.equal(e.vues().length, 2, 'renvoyée à la prochaine ouverture');
+  // 201 (réponse d'un serveur plus ancien) : pas comptée ici, repère retiré
+  e = lecteurSimule({ statut: 201 });
+  e.ouvrir({ c: 'CAP-09', a: 'P', n: 0 }); await e.lire(0, 3.5);
+  assert.equal(e.affiche('CAP-09'), null);
+  assert.equal(e.stock['mtVue:CAP-09'], undefined);
   // Réseau coupé : nombre inchangé, repère retiré
   e = lecteurSimule({ rejet: true });
   e.ouvrir({ c: 'CAP-04', a: 'P', n: 0 }); await e.lire(0, 3.5);
@@ -377,19 +407,170 @@ test('compteur côté page : 3 s de lecture réelle, nombre augmenté si le serv
   // Navigateur sans fetch : sendBeacon (pas de réponse à lire) ; envoi refusé : nombre inchangé, repère retiré
   e = lecteurSimule({ sansFetch: true });
   e.ouvrir({ c: 'CAP-06', a: 'P', n: 1 }); await e.lire(0, 3.5);
-  assert.deepEqual(e.beacons.map((x) => [x[0], x[1].replace(/&n=[a-z0-9]*/, '')]), [['/mediatheque/vue', 'code=CAP-06']]);
+  assert.deepEqual(e.beacons.map((x) => [x[0], x[1].replace(/&n=[a-z0-9]*/, '').replace(/&v=v[a-z0-9]{24}/, '')]), [['/mediatheque/vue', 'code=CAP-06&f=H&s=site']]);
   assert.equal(e.affiche('CAP-06'), ' 2 vues');
   e = lecteurSimule({ sansFetch: true, beacon: false });
   e.ouvrir({ c: 'CAP-06', a: 'P', n: 1 }); await e.lire(0, 3.5);
   assert.equal(e.affiche('CAP-06'), null, 'envoi refusé : nombre inchangé');
   assert.equal(e.stock['mtVue:CAP-06'], undefined);
-  // Navigation privée (stockage indisponible) : la vue part quand même, sans identifiant
+  // Navigation privée (stockage indisponible) : la vue part quand même, sans identifiant du navigateur ;
+  // repère gardé pour cette page (pas de seconde vue à la réouverture)
   e = lecteurSimule({ sansStockage: true });
   e.ouvrir({ c: 'CAP-01', a: 'P', n: 0 }); await e.lire(0, 3.5);
-  assert.deepEqual(e.appels.map((x) => x[2]), ['code=CAP-01&n=']);
+  assert.deepEqual(e.appels.map((x) => x[2].replace(/&v=v[a-z0-9]{24}$/, '')), ['code=CAP-01&n=&f=H&s=site']);
   assert.equal(e.affiche('CAP-01'), ' 1 vue');
+  e.ouvrir({ c: 'CAP-01', a: 'P', n: 1 }); await e.lire(0, 5);
+  assert.equal(e.vues().length, 1, 'même page : pas de seconde vue');
 });
 
+
+test('statistiques côté page : temps regardé, part vue, format, arrivée, même vue rouverte dans les 6 h', async () => {
+  // Durée envoyée toutes les 30 s de lecture puis à la pause, sous l'identifiant choisi par la page ; avance rapide exclue
+  let e = lecteurSimule();
+  const x = { c: 'PUB-LEC-09', a: 'P', n: 0, h: 'h.mp4', v: 'v.mp4' };
+  e.ouvrir(x);
+  e.vid.currentSrc = 'v.mp4';
+  await e.lire(0, 20);
+  assert.deepEqual(e.vues(), ['code=PUB-LEC-09&f=V&s=site'], 'format vertical');
+  const V = e.idVue(0);
+  assert.deepEqual(JSON.parse(e.stock['mtSeance:PUB-LEC-09']).id, V, 'repère de la séance posé dès l’envoi de la vue');
+  await e.deplacer(120); // comme un navigateur : seeking puis timeupdate, sans « play »
+  await e.lire(120, 135);
+  assert.deepEqual(e.durees(), [e.duree(0, 30, 30)], '30 s regardées (les 100 s sautées ne comptent pas)');
+  await e.lire(135.25, 140);
+  e.pause();
+  assert.deepEqual(e.durees().slice(1), [e.duree(0, 40, 40)]);
+  e.pause();
+  assert.equal(e.durees().length, 2, 'rien de nouveau : pas de nouvel envoi');
+  // Petit saut en avant (1,5 s, avec « seeking ») ou bond sans « seeking » : rien de compté
+  const e2 = lecteurSimule();
+  e2.ouvrir({ c: 'CAP-06', a: 'P', n: 0 });
+  await e2.lire(0, 10); await e2.deplacer(11.5); await e2.lire(11.75, 12);
+  e2.vid.currentTime = 20; e2.emettre('timeupdate'); await e2.lire(20.25, 21);
+  e2.pause();
+  assert.deepEqual(e2.durees(), [e2.duree(0, 12, 12)], '10 + 0,5 + 1 s jouées (11,5 s) ; ni le saut de 1,5 s ni le bond de 8 s');
+  // Passage revu : le temps regardé monte, la part vue non
+  await e.deplacer(0); await e.lire(0, 10); e.pause();
+  assert.deepEqual(e.durees().slice(2), [e.duree(0, 50, 40)]);
+  // Même vue rouverte (moins de 6 h) : pas de nouvelle vue, la même ligne continue de croître
+  e.ouvrir(x);
+  await e.lire(20, 30); e.pause();
+  assert.equal(e.vues().length, 1, 'pas de nouvelle vue');
+  assert.deepEqual(e.durees().slice(3), [e.duree(0, 60, 50)]);
+  // … même après un rechargement de la page (repères gardés par le navigateur)
+  const stock = { ...e.stock };
+  e = lecteurSimule({ stock });
+  e.ouvrir(x); await e.lire(50, 58); e.pause();
+  assert.deepEqual([e.vues().length, e.durees()], [0, ['id=' + V + '&s=68&p=58']]);
+  // Vue de plus de 6 h : nouvelle vue, nouvel identifiant (l'ancienne ligne n'est plus touchée)
+  const vieux = Date.now() - 7 * 3600 * 1000;
+  e = lecteurSimule({ stock: { 'mtVue:CAP-03': String(vieux), 'mtSeance:CAP-03': JSON.stringify({ id: 'vancienne0000000000000001', m: vieux, s: 100, c: '111' }) } });
+  e.ouvrir({ c: 'CAP-03', a: 'P', n: 0 }); await e.lire(0, 4); e.pause();
+  assert.equal(e.vues().length, 1);
+  assert.notEqual(e.idVue(0), 'vancienne0000000000000001');
+  assert.deepEqual(e.durees(), [e.duree(0, 4, 4)]);
+  // Limite des 6 h atteinte entre l'ouverture et les 3 s de lecture : la séance reprise repart à zéro sur la
+  // nouvelle vue (ni le temps ni la part vue de l'ancienne ne lui sont ajoutés)
+  const st = {}, avant = Date.now() - 3600 * 1000;
+  e = lecteurSimule({ stockPartage: st });
+  Object.assign(st, { 'mtVue:CAP-03': String(avant), 'mtSeance:CAP-03': JSON.stringify({ id: 'vancienne0000000000000002', m: avant, s: 50, c: '1'.repeat(50) }) });
+  e.ouvrir({ c: 'CAP-03', a: 'P', n: 0 }); // vue de moins de 6 h : séance reprise…
+  st['mtVue:CAP-03'] = String(Date.now() - 7 * 3600 * 1000); // … mais les 6 h sont passées avant les 3 s de lecture
+  await e.lire(0, 4); e.pause();
+  assert.equal(e.vues().length, 1, 'nouvelle vue');
+  assert.deepEqual(e.durees(), [e.duree(0, 4, 4)], '4 s, pas 54 s ni une vue complète');
+  // Repère abîmé ou d'une autre vue : ignoré
+  e = lecteurSimule({ stock: { 'mtVue:CAP-05': String(Date.now()), 'mtSeance:CAP-05': '{pas du json' } });
+  e.ouvrir({ c: 'CAP-05', a: 'P', n: 0 }); await e.lire(0, 4); e.pause();
+  assert.deepEqual(e.durees(), []);
+  const maintenant = Date.now();
+  e = lecteurSimule({ stock: { 'mtVue:CAP-05': String(maintenant), 'mtSeance:CAP-05': JSON.stringify({ id: 'vautrevue0000000000000001', m: maintenant - 1000, s: 9, c: '1' }) } });
+  e.ouvrir({ c: 'CAP-05', a: 'P', n: 0 }); await e.lire(0, 4); e.pause();
+  assert.deepEqual(e.durees(), [], 'repère d’une autre vue');
+  // Changement de vidéo pendant la lecture (sans « pause ») : le temps pas encore envoyé part
+  e = lecteurSimule();
+  e.ouvrir({ c: 'CAP-01', a: 'P', n: 0 }); await e.lire(0, 12);
+  e.ouvrir({ c: 'CAP-02', a: 'P', n: 0 });
+  assert.deepEqual(e.durees(), [e.duree(0, 12, 12)]);
+  // Page passée en arrière-plan (téléphone) : envoi
+  await e.lire(0, 8);
+  e.document.visibilityState = 'hidden'; e.emettre('visibilitychange', 'document');
+  assert.deepEqual(e.durees().slice(1), [e.duree(1, 8, 8)]);
+  // Page quittée : dernier envoi
+  e.document.visibilityState = 'visible';
+  await e.lire(8.25, 10); e.emettre('pagehide', 'window');
+  assert.deepEqual(e.durees().slice(2), [e.duree(1, 10, 10)]);
+  // Lecteur fermé : le temps part avant que la source soit retirée (load() annule l'événement « pause »)
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8');
+  assert.match(js, /dlg\.addEventListener\('close', function \(\) \{ if \(dlg\.open\) return; apresFermeture\(\); finSeance\(\); vid\.pause\(\); vid\.removeAttribute\('src'\); vid\.load\(\); \}\);/);
+  assert.match(js, /finSeance\(\); vid\.pause\(\); vid\.removeAttribute\('src'\); vid\.load\(\); \/\/ navigateur sans <dialog>/);
+  // Vue refusée par le serveur (202) : aucune durée envoyée, repères retirés
+  e = lecteurSimule({ statut: 202 });
+  e.ouvrir({ c: 'CAP-02', a: 'P', n: 0 }); await e.lire(0, 4); await e.lire(4.25, 40); e.pause();
+  assert.deepEqual(e.durees(), []);
+  assert.deepEqual([e.stock['mtVue:CAP-02'], e.stock['mtSeance:CAP-02']], [undefined, undefined]);
+  // iPad (se présente comme un Mac, tactile, grand écran) : indice « tablette » ; Mac de bureau et iPhone en
+  // « site pour ordinateur » : non
+  for (const [appareil, attendu] of [['ipad', 'code=CAP-02&f=H&s=site&a=tablette'], ['mac', 'code=CAP-02&f=H&s=site'], ['iphoneOrdi', 'code=CAP-02&f=H&s=site']]) {
+    e = lecteurSimule({ appareil });
+    e.ouvrir({ c: 'CAP-02', a: 'P', n: 0 }); await e.lire(0, 4);
+    assert.deepEqual(e.vues(), [attendu], appareil);
+  }
+  // Arrivée par un lien partagé : la vidéo de l'adresse, ouverte d'elle-même, visiteur venu d'ailleurs
+  e = lecteurSimule({ video: 'CAP-04', referrer: 'https://wa.me/' });
+  e.ouvrir({ c: 'CAP-04', a: 'P', n: 0 }); await e.lire(0, 3.5);
+  e.ouvrir({ c: 'CAP-05', a: 'P', n: 0 }); await e.lire(0, 3.5);
+  assert.deepEqual(e.vues().map((a) => a.split('&s=')[1]), ['lien', 'site']);
+  e = lecteurSimule({ video: 'CAP-04', referrer: 'https://family.eduweb.ci/' });
+  e.ouvrir({ c: 'CAP-04', a: 'P', n: 0 }); await e.lire(0, 3.5);
+  assert.equal(e.vues()[0].split('&s=')[1], 'site', 'venu du site lui-même');
+  // Réponse lente : la durée part sans l'attendre
+  e = lecteurSimule({ differe: true });
+  e.ouvrir({ c: 'CAP-07', a: 'P', n: 0 });
+  await e.lire(0, 8); e.pause();
+  assert.deepEqual(e.durees(), [e.duree(0, 8, 8)]);
+  await e.repondre();
+  assert.equal(e.affiche('CAP-07'), ' 1 vue');
+  // Même vidéo rouverte avant la réponse : la nouvelle ouverture continue la même vue
+  e = lecteurSimule({ differe: true });
+  e.ouvrir({ c: 'CAP-08', a: 'P', n: 0 });
+  await e.lire(0, 5);
+  e.ouvrir({ c: 'CAP-08', a: 'P', n: 0 });
+  await e.lire(0, 40); e.pause();
+  await e.repondre();
+  assert.equal(e.vues().length, 1);
+  assert.deepEqual(e.durees(), [e.duree(0, 5, 5), e.duree(0, 35, 30), e.duree(0, 45, 40)]);
+  // Page rechargée avant la réponse : la page suivante continue la même vue
+  e = lecteurSimule({ differe: true });
+  e.ouvrir({ c: 'TUT-TP-01', a: 'P', n: 0 });
+  await e.lire(0, 3.5); e.emettre('pagehide', 'window');
+  const Vr = e.idVue(0);
+  const e3 = lecteurSimule({ stock: { ...e.stock } });
+  e3.ouvrir({ c: 'TUT-TP-01', a: 'P', n: 0 }); await e3.lire(0, 20); e3.pause();
+  assert.deepEqual([e3.vues().length, e3.durees()], [0, ['id=' + Vr + '&s=24&p=20']]);
+  // Vue refusée après la réouverture : plus aucune durée sous cet identifiant
+  e = lecteurSimule({ statut: 202, differe: true });
+  e.ouvrir({ c: 'CAP-09', a: 'P', n: 0 }); await e.lire(0, 5);
+  e.ouvrir({ c: 'CAP-09', a: 'P', n: 0 }); await e.lire(0, 10);
+  await e.repondre(); e.pause();
+  assert.deepEqual(e.durees(), [e.duree(0, 5, 5)]);
+  assert.equal(e.stock['mtSeance:CAP-09'], undefined);
+  // Deux onglets sur la même vue : les temps s'ajoutent, les secondes vues se réunissent
+  const commun = {};
+  const A = lecteurSimule({ stockPartage: commun }), B = lecteurSimule({ stockPartage: commun });
+  A.ouvrir({ c: 'CAP-02', a: 'P', n: 0 }); await A.lire(0, 10); A.pause();
+  B.ouvrir({ c: 'CAP-02', a: 'P', n: 0 });
+  await A.lire(10.25, 40); A.pause();
+  await B.lire(50, 60); B.pause();
+  assert.equal(B.vues().length, 0, 'pas de seconde vue');
+  assert.deepEqual(A.durees(), [A.duree(0, 10, 10), A.duree(0, 40, 40)]);
+  assert.deepEqual(B.durees(), ['id=' + A.idVue(0) + '&s=50&p=50'], '40 s de A + 10 s de B ; secondes 0 à 39 et 50 à 59');
+  // Navigation privée (stockage refusé) : la même vue continue dans la page
+  e = lecteurSimule({ sansStockage: true });
+  e.ouvrir({ c: 'CAP-01', a: 'P', n: 0 }); await e.lire(0, 4); e.pause();
+  e.ouvrir({ c: 'CAP-01', a: 'P', n: 0 }); await e.lire(4.25, 10); e.pause();
+  assert.deepEqual([e.vues().length, e.durees()], [1, [e.duree(0, 4, 4), e.duree(0, 10, 10)]]);
+});
 
 test('accueil : bandeau de la médiathèque, avec des vidéos publiques déjà parues', () => avecCalendrier(() => {
   const a = mt.apercuAccueil(d('2027-01-01T18:00:00Z'));
@@ -885,4 +1066,177 @@ test('lecteur et écran de fin : cta() reprend le bloc « Abonne-toi » de la ca
   // Sans bloc (pas de numéro sûr) : l'inscription générale, comme avant
   assert.equal(cta({ c: 'TUT-PLT-02', co: 'un cours' }), '<a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="https://e-school.eduweb.ci/login/signup.php">Abonne-toi à un cours</a>');
   assert.equal(blocDe('TUT-PLT-02'), null);
+});
+
+test('statistiques : vue détaillée enregistrée sans adresse IP ni nom, genre et rôle du compte connecté seulement', async () => {
+  assert.equal(mt.enSecondes('4:07'), 247);
+  assert.equal(mt.enSecondes('0:52'), 52);
+  assert.equal(mt.enSecondes('x'), 0);
+  assert.equal(mt.appareilDe('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148'), 'telephone');
+  assert.equal(mt.appareilDe('Mozilla/5.0 (Linux; Android 13; SM-A135F) Chrome/120 Mobile Safari/537.36'), 'telephone');
+  assert.equal(mt.appareilDe('Mozilla/5.0 (Linux; Android 13; SM-X200) Chrome/120 Safari/537.36'), 'tablette');
+  assert.equal(mt.appareilDe('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)'), 'tablette');
+  assert.equal(mt.appareilDe('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0'), 'ordinateur');
+  // iPad récent : se présente comme un Mac ; la page envoie l'indice « tablette » (écran tactile)
+  const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+  assert.equal(mt.appareilDe(ipad), 'ordinateur');
+  assert.equal(mt.appareilDe(ipad, 'tablette'), 'tablette');
+  assert.equal(mt.appareilDe('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'tablette'), 'ordinateur', 'indice accepté pour un Mac seulement');
+  assert.equal(mt.appareilDe('Mozilla/5.0 (Linux; Android 13; SM-A135F) Mobile', 'tablette'), 'telephone');
+  const crees = [];
+  let panne = false;
+  const prisma = {
+    user: { findUnique: async ({ where }) => (where.id === 'u1' ? { gender: 'Femme', role: 'parent' } : where.id === 'u2' ? { gender: 'Autre', role: 'coach' } : null) },
+    vueVideo: { create: async ({ data: d }) => { if (panne) throw new Error('table absente'); crees.push(d); return { id: 'ckvue00000000000' + crees.length }; } },
+  };
+  const quand = d('2027-01-10T09:00:00Z');
+  const id = await mt.enregistrerVue(prisma, { code: 'PUB-LEC-09', format: 'V', source: 'lien', pays: 'ci', ua: 'Android 13 Mobile', utilisateur: { id: 'u1' }, maintenant: quand });
+  assert.equal(id, 'ckvue000000000001');
+  assert.deepEqual(crees[0], { code: 'PUB-LEC-09', creeLe: quand, duree: 247, pays: 'CI', appareil: 'telephone', format: 'V', source: 'lien', genre: 'Femme', role: 'parent' });
+  await mt.enregistrerVue(prisma, { code: 'CAP-01', format: 'X', source: 'ailleurs', pays: 'XX', ua: '', utilisateur: { id: 'u2' }, maintenant: quand });
+  assert.deepEqual(crees[1], { code: 'CAP-01', creeLe: quand, duree: 52, pays: null, appareil: 'ordinateur', format: null, source: null, genre: null, role: 'coach' });
+  await mt.enregistrerVue(prisma, { code: 'CAP-01', maintenant: quand });
+  assert.equal(crees[2].genre, null); assert.equal(crees[2].role, null);
+  // Identifiant choisi par la page : « v » et 24 caractères ; sinon celui de la base
+  await mt.enregistrerVue(prisma, { id: 'v' + 'k'.repeat(24), code: 'CAP-01', maintenant: quand });
+  assert.equal(crees[3].id, 'v' + 'k'.repeat(24));
+  for (const id of ['v' + 'k'.repeat(23), 'v' + 'K'.repeat(24), 'x' + 'k'.repeat(24), 'v' + 'k'.repeat(25), { a: 1 }]) {
+    await mt.enregistrerVue(prisma, { id, code: 'CAP-01', maintenant: quand });
+    assert.equal('id' in crees.at(-1), false, JSON.stringify(id));
+  }
+  assert.ok(crees.every((c) => !('ip' in c) && !('userId' in c) && !('nom' in c)), 'ni adresse IP ni compte enregistrés');
+  assert.equal(await mt.enregistrerVue(prisma, { code: 'INCONNU-01', maintenant: quand }), null);
+  panne = true;
+  assert.equal(await mt.enregistrerVue(prisma, { code: 'CAP-01', maintenant: quand }), null, 'table absente : pas d’erreur');
+});
+
+test('statistiques : temps regardé et part vue, toujours croissants, bornés, acceptés 24 h', async () => {
+  const L = (duree, x = {}) => ({ duree, creeLe: d('2027-01-10T09:00:00Z'), secondes: 0, couvert: 0, ...x });
+  const lignes = { ckvue000000000001: L(52), ckvue000000000002: L(0), ckvue000000000003: L(247) };
+  let conflits = 0;
+  const prisma = { vueVideo: {
+    findUnique: async ({ where }) => (lignes[where.id] ? { ...lignes[where.id] } : null),
+    updateMany: async ({ where, data: x }) => {
+      const l = lignes[where.id];
+      if (conflits > 0) { conflits--; l.secondes += 1; return { count: 0 }; } // envoi simultané : la ligne a changé
+      if (!l || l.secondes !== where.secondes || l.couvert !== where.couvert) return { count: 0 };
+      Object.assign(l, x); return { count: 1 };
+    },
+  } };
+  const noter = (id, s, p, h = '2027-01-10T09:05:00Z') => mt.noterDuree(prisma, { id, secondes: s, couvert: p, maintenant: d(h) });
+  const etat = (id) => [lignes[id].secondes, lignes[id].couvert];
+  assert.equal(await noter('ckvue000000000001', 30, 25), true);
+  assert.deepEqual(etat('ckvue000000000001'), [30, 25]);
+  assert.equal(await noter('ckvue000000000001', 20, 10), false, 'jamais en baisse');
+  assert.deepEqual(etat('ckvue000000000001'), [30, 25]);
+  assert.equal(await noter('ckvue000000000001', 40), true, 'part vue absente : gardée');
+  assert.deepEqual(etat('ckvue000000000001'), [40, 25]);
+  assert.equal(await noter('ckvue000000000001', 500, 500), true);
+  assert.deepEqual(etat('ckvue000000000001'), [156, 52], 'bornés à 3 fois 52 s et à 52 s');
+  assert.equal(await noter('ckvue000000000002', 100, 100), true);
+  assert.deepEqual(etat('ckvue000000000002'), [60, 60], 'durée inconnue : 60 s au plus');
+  assert.equal(await noter('ckvue000000000003', 10, 50), true);
+  assert.deepEqual(etat('ckvue000000000003'), [10, 10], 'part vue jamais plus grande que le temps regardé');
+  conflits = 1;
+  assert.equal(await noter('ckvue000000000003', 30, 30), true, 'envoi simultané : relu puis enregistré');
+  assert.deepEqual(etat('ckvue000000000003'), [30, 30]);
+  assert.equal(await noter('ckvue000000000003', 60, 60, '2027-01-11T09:00:01Z'), false, 'plus de 24 h après');
+  assert.deepEqual(etat('ckvue000000000003'), [30, 30]);
+  assert.equal(await noter('ckvue000000000003', 60, 60, '2027-01-11T08:59:59Z'), true, 'juste avant 24 h');
+  // Vidéo de plus de 80 min : 4 h au plus
+  lignes.ckvue000000000004 = L(6000);
+  assert.equal(await noter('ckvue000000000004', 30000, 7000), true);
+  assert.deepEqual(etat('ckvue000000000004'), [14400, 6000]);
+  for (const [id, s] of [['ckvue000000000001', 'x'], ['ckvue000000000001', -5], ['court', 10], ['', 10], ['ckvue-00000000001', 10], ['ckvue000000000009', 10]]) {
+    assert.equal(await noter(id, s, 1), false, JSON.stringify([id, s]));
+  }
+  const panne = { vueVideo: { findUnique: async () => { throw new Error('table absente'); } } };
+  assert.equal(await mt.noterDuree(panne, { id: 'ckvue000000000001', secondes: 10 }), false, 'table absente : pas d’erreur');
+});
+
+test('statistiques : tableaux de la page d’administration (totaux, pays, genre, appareil, jours, vidéos)', async () => {
+  const L = (code, quand, secondes, couvert, duree, x = {}) => ({ code, creeLe: d(quand), secondes, couvert, duree, pays: null, appareil: null, format: null, source: null, genre: null, role: null, ...x });
+  const lignes = [
+    L('CAP-01', '2027-01-09T10:00:00Z', 52, 52, 52, { pays: 'CI', appareil: 'telephone', format: 'V', source: 'lien' }),
+    L('CAP-01', '2027-01-10T10:00:00Z', 60, 26, 52, { pays: 'CI', appareil: 'telephone', genre: 'Femme', role: 'parent', format: 'V', source: 'site' }),
+    L('PUB-LEC-09', '2027-01-10T10:00:00Z', 247, 240, 247, { pays: 'FR', appareil: 'ordinateur', genre: 'Homme', role: 'coach', format: 'H', source: 'site' }),
+    L('PUB-LEC-09', '2027-01-10T10:00:00Z', 0, 0, 247),
+  ];
+  const s = mt.statistiques(lignes, { compteurs: { 'CAP-01': 5, 'PUB-LEC-09': 3, 'ANN-02': 2 }, maintenant: d('2027-01-10T12:00:00Z'), jours: 7 });
+  assert.equal(s.total.compteur, 10);
+  assert.equal(s.total.vues, 4);
+  assert.equal(s.total.videos, 2);
+  assert.equal(s.total.secondes, 359);
+  assert.equal(s.total.moyenne, 89.75);
+  assert.equal(s.total.taux, (1 + 0.5 + 240 / 247 + 0) / 4, 'part vue : secondes distinctes (revoir ne compte pas)');
+  assert.equal(s.total.completes, 2, 'la vue de 60 s qui n’a vu que la moitié de la vidéo n’est pas complète');
+  assert.deepEqual(s.parPays.map((p) => [p.cle, p.vues]), [['CI', 2], ['FR', 1], ['', 1]]);
+  assert.match(s.parPays[0].libelle, /🇨🇮 Côte d.Ivoire/);
+  assert.equal(s.parPays[0].part, 0.5);
+  assert.deepEqual(s.parGenre.map((g) => [g.cle, g.vues]), [['', 2], ['Femme', 1], ['Homme', 1]]);
+  assert.match(s.parGenre[0].libelle, /^Non renseigné/);
+  assert.deepEqual(s.parRole.map((g) => [g.libelle, g.vues]), [['Visiteur non connecté', 2], ['Coach', 1], ['Parent', 1]]);
+  assert.deepEqual(s.parAppareil.map((g) => [g.libelle, g.vues]), [['Téléphone', 2], ['Ordinateur', 1], ['Inconnu', 1]]);
+  assert.deepEqual(s.parSource.map((g) => [g.cle, g.vues]), [['site', 2], ['lien', 1], ['', 1]]);
+  assert.deepEqual(s.parRubrique.map((g) => [g.libelle, g.vues]), [['Capsules', 2], ['Visite une leçon complète', 2]]);
+  assert.deepEqual(s.parJour.map((j) => j.jour), ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08', '2027-01-09', '2027-01-10']);
+  assert.deepEqual(s.parJour.slice(-2).map((j) => [j.vues, j.secondes]), [[1, 52], [3, 307]]);
+  const cap = s.parVideo.find((v) => v.code === 'CAP-01');
+  assert.deepEqual([cap.compteur, cap.vues, cap.secondes, cap.moyenne, cap.taux, cap.completes, cap.rubrique], [5, 2, 112, 56, 0.75, 1, 'Capsules']);
+  assert.ok(s.parVideo.find((v) => v.code === 'ANN-02' && v.compteur === 2 && v.vues === 0), 'vidéo sans vue détaillée : son compteur reste montré');
+  assert.equal(s.parVideo.length, data.VIDEOS.filter((v) => !v.masque && !v.publieLe).length, 'toutes les vidéos visibles');
+  // Période de N jours : du minuit (GMT) du premier jour à maintenant ; totaux et graphique sur les mêmes vues
+  assert.equal(mt.debutPeriode(d('2027-01-10T15:00:00Z'), 7).toISOString(), '2027-01-04T00:00:00.000Z');
+  assert.equal(mt.debutPeriode(d('2027-01-10T00:00:00Z'), 1).toISOString(), '2027-01-10T00:00:00.000Z');
+  // « Depuis le début » : jours du calendrier depuis le jour de la première vue (même s'il est plus tôt dans la journée)
+  const tard = [L('CAP-01', '2027-01-03T23:00:00Z', 5, 5, 52), L('CAP-01', '2027-01-04T00:30:00Z', 5, 5, 52)];
+  const t = mt.statistiques(tard, { maintenant: d('2027-01-04T01:00:00Z') });
+  assert.deepEqual(t.parJour.map((j) => [j.jour, j.vues]), [['2027-01-03', 1], ['2027-01-04', 1]]);
+  assert.equal(t.total.premiere.toISOString(), '2027-01-03T23:00:00.000Z');
+  assert.equal(mt.statistiques(lignes, { maintenant: d('2027-01-10T12:00:00Z') }).parJour.length, 2);
+  assert.equal(mt.statistiques([L('CAP-01', '2025-01-01T10:00:00Z', 5, 5, 52)], { maintenant: d('2027-01-10T12:00:00Z') }).parJour.length, 366, 'un an au plus');
+  const neuf = mt.statistiques([L('CAP-01', '2027-01-10T10:00:00Z', 90, 90, 100, { role: 'candidat' }), L('CAP-01', '2027-01-10T10:00:00Z', 89, 89, 100)], { maintenant: d('2027-01-10T12:00:00Z') });
+  assert.equal(neuf.total.completes, 1, '90 % pile : complète ; 89 % : non');
+  assert.ok(neuf.parRole.some((g) => g.libelle === 'Candidat (tests psychotechniques)'));
+  assert.deepEqual(mt.statistiques([], {}).parJour, []);
+  // Beaucoup de vues : pas de dépassement de pile (jusqu'à 200 000 lignes lues)
+  const beaucoup = Array.from({ length: 200000 }, (_, i) => ({ code: 'CAP-01', creeLe: new Date(Date.UTC(2027, 0, 1) + i * 1000), secondes: 10, couvert: 10, duree: 52 }));
+  const b = mt.statistiques(beaucoup, { maintenant: d('2027-01-10T12:00:00Z') });
+  assert.equal(b.total.vues, 200000);
+  assert.equal(b.total.premiere.toISOString(), '2027-01-01T00:00:00.000Z');
+  assert.equal(mt.dureeLisible(45).replace(/\u00a0/g, ' '), '45 s');
+  assert.equal(mt.dureeLisible(247).replace(/\u00a0/g, ' '), '4 min 07 s');
+  assert.equal(mt.dureeLisible(7500).replace(/\u00a0/g, ' '), '2 h 05 min');
+  // Page d'administration
+  const rendu = (locals) => ejs.renderFile(path.join(__dirname, '..', 'views', 'admin', 'mediatheque.ejs'),
+    { periode: '7', jours: 7, indisponible: '', compteursIndisponibles: false, tronque: false, maxVues: 200000, dureeLisible: mt.dureeLisible, dateAdmin: (x) => new Date(x).toISOString().slice(0, 10), ...locals });
+  const h = await rendu({ stats: s });
+  for (const x of ['Vues au compteur (toutes)', 'Pays', 'Genre (comptes connectés)', 'Appareil', 'Par vidéo', 'Vues par jour', 'aucune adresse IP ni aucun nom', 'Part moyenne de la vidéo vue']) assert.ok(h.includes(x), x);
+  assert.match(h, /kpi__value">10</);
+  assert.match(h, /aria-current="page">7 derniers jours/);
+  assert.doesNotMatch(h, /\bIA\b|intelligence artificielle|momentanément/i);
+  assert.match(await rendu({ stats: s, tronque: true }), /Seules les 200\u00a0000 vues les plus récentes|Seules les 200 000 vues les plus récentes/);
+  // Réservée aux administrateurs (permission des contenus), lien dans leur menu
+  const admin = fs.readFileSync(path.join(__dirname, '..', 'routes', 'admin.js'), 'utf8');
+  assert.match(admin, /router\.use\(requireRole\('admin'\)\);[\s\S]*router\.get\('\/mediatheque', requirePerm\('loterie'\)/);
+  assert.match(admin, /creeLe: \{ gte: mt\.debutPeriode\(maintenant, jours\) \}/, 'période : mêmes bornes que le graphique');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'views', 'partials', 'header.ejs'), 'utf8'), /hasPerm\(currentUser, 'loterie'\)[\s\S]{0,600}href="\/admin\/mediatheque"/);
+  // Table pas encore créée / base injoignable / compteurs illisibles : dit clairement, jamais « 0 » trompeur
+  const vide = await rendu({ stats: mt.statistiques([], { compteurs: { 'CAP-01': 5 }, jours: 7, maintenant: d('2027-01-10T12:00:00Z') }), indisponible: 'table' });
+  assert.match(vide, /pas encore enregistrées/);
+  assert.match(vide, /kpi__value">5</);
+  assert.match(vide, /kpi__value">—<\/div><div class="kpi__label">Vues détaillées/);
+  assert.match(vide, /kpi__value">—<\/div><div class="kpi__label">Temps total regardé/);
+  assert.doesNotMatch(vide, /Vues par jour|au plus haut/, 'pas de graphique de zéros');
+  const rien = await rendu({ stats: mt.statistiques([], { jours: 7, maintenant: d('2027-01-10T12:00:00Z') }) });
+  assert.doesNotMatch(rien, /Vues par jour/, 'aucune vue sur la période : pas de graphique');
+  assert.match(rien, /kpi__value">0<\/div><div class="kpi__label">Vues détaillées/, 'table lisible, aucune vue : 0 exact');
+  assert.match(await rendu({ stats: mt.statistiques([], {}), indisponible: 'base' }), /n'ont pas pu être lues \(base momentanément injoignable\)/);
+  const sansCompteurs = await rendu({ stats: mt.statistiques([], {}), compteursIndisponibles: true });
+  assert.match(sansCompteurs, /compteurs n'ont pas pu être lus/);
+  assert.match(sansCompteurs, /kpi__value">—<\/div><div class="kpi__label">Vues au compteur/);
+  // Compteurs en mode strict : l'erreur remonte (la page le dit au lieu d'afficher 0)
+  const enPanne = { siteStat: { findMany: async () => { throw new Error('P1001'); } } };
+  await assert.rejects(mt.vues(enPanne, { strict: true }), /P1001/);
+  assert.equal(typeof (await mt.vues(enPanne)), 'object', 'page publique : jamais d’erreur');
 });

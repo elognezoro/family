@@ -117,17 +117,31 @@ router.get('/:rub', async (req, res, next) => {
 router.use((err, req, res, next) => next(err instanceof URIError ? undefined : err));
 
 // Compteur de visionnage : appelé par la page quand une lecture a vraiment commencé
+// Réponses : 204 vue comptée (détaillée pour les statistiques si la table existe, sous l'identifiant choisi par la page), 202 non comptée
 router.post('/vue', async (req, res) => {
   const b = req.body || {};
   const code = String(b.code || '').slice(0, 20);
+  let compte = false;
   try {
     // Catalogue seul : le compteur n'attend jamais le stockage
-    const compte = await mt.compterVue(prisma, { code, ip: req.ip, navigateur: String(b.n || '').slice(0, 40) });
-    res.status(compte ? 204 : 202).end();
+    compte = await mt.compterVue(prisma, { code, ip: req.ip, navigateur: String(b.n || '').slice(0, 40) });
   } catch (e) {
     console.warn('[mediatheque] vue non comptée :', e.message);
-    res.status(202).end();
   }
+  if (!compte) return res.status(202).end();
+  // Détail de la vue (statistiques des administrateurs) : ni adresse IP, ni identifiant du navigateur, ni nom
+  await mt.enregistrerVue(prisma, {
+    id: String(b.v || '').slice(0, 40), code, format: String(b.f || ''), source: String(b.s || ''), indice: String(b.a || ''), pays: req.get('x-vercel-ip-country'),
+    ua: req.get('user-agent'), utilisateur: req.session && req.session.user,
+  });
+  return res.status(204).end();
+});
+
+// Temps regardé d'une vue détaillée (statistiques) : envoyé pendant la lecture, à la pause et à la fermeture
+router.post('/vue/duree', async (req, res) => {
+  const b = req.body || {};
+  await mt.noterDuree(prisma, { id: String(b.id || '').slice(0, 40), secondes: b.s, couvert: b.p });
+  res.status(204).end();
 });
 
 module.exports = router;

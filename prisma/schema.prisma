@@ -152,6 +152,28 @@ model WebAuthnCredential {
   @@index([userId])
 }
 
+// Vue détaillée d'une vidéo de la médiathèque (statistiques, demande de l'utilisateur, 2 janvier 2027 ;
+// migration n° 22, scripts/migrate-vues-videos.js). Une ligne par vue comptée, aux mêmes règles que le
+// compteur SiteStat « video:<CODE> ». Ni adresse IP ni nom : pays déduit du réseau, type d'appareil et,
+// pour un visiteur connecté seulement, le genre et le rôle de son compte.
+model VueVideo {
+  id       String   @id @default(cuid())
+  code     String   // code de la vidéo (data/mediatheque.js)
+  creeLe   DateTime @default(now())
+  secondes Int      @default(0) // secondes réellement jouées pendant la vue (passages revus compris)
+  couvert  Int      @default(0) // secondes distinctes de la vidéo vues (part vue, vues complètes)
+  duree    Int      @default(0) // durée de la vidéo (s), d'après le catalogue
+  pays     String?  // code ISO 3166-1 alpha-2 (en-tête x-vercel-ip-country)
+  appareil String?  // telephone | tablette | ordinateur
+  format   String?  // H (horizontal) | V (vertical)
+  source   String?  // lien (arrivée de l'extérieur sur l'adresse de la vidéo) | site
+  genre    String?  // Femme | Homme : compte connecté seulement
+  role     String?  // rôle du compte connecté (parent, coach, commercial, candidat, admin)
+
+  @@index([creeLe])
+  @@index([code])
+}
+
 model SiteStat {
   id          String    @id @default("site")
   visits      Int       @default(0)

@@ -11,11 +11,18 @@ const stub = (mod, exports) => {
   const f = require.resolve(mod);
   require.cache[f] = { id: f, filename: f, loaded: true, exports };
 };
-const vuesComptees = [];
+const vuesComptees = [], vuesCreees = [], durees = [];
+let tableVuesAbsente = false;
 stub('../data/prisma-store', {
   siteStat: {
     findMany: async () => { lecturesBase++; return [{ id: 'video:CAP-01', visits: 7 }]; },
     upsert: async ({ where }) => { vuesComptees.push(where.id); return {}; },
+  },
+  user: { findUnique: async ({ where }) => (where.id === 'compte-femme' ? { gender: 'Femme', role: 'parent' } : null) },
+  vueVideo: {
+    create: async ({ data: d }) => { if (tableVuesAbsente) throw new Error('table absente'); vuesCreees.push(d); return { id: 'ckvue00000000000' + vuesCreees.length }; },
+    findUnique: async () => ({ duree: 52, creeLe: new Date(), secondes: 0, couvert: 0 }),
+    updateMany: async (a) => { durees.push(a); return { count: 1 }; },
   },
 });
 stub('../services/fxrates', { meta: () => ({}), getRate: () => 1, ensureFresh: () => {} });
@@ -49,6 +56,8 @@ before(async () => {
   });
   app.set('trust proxy', 1);
   app.use(express.urlencoded({ extended: true }));
+  // Session d'essai (compte connecté) : en-tête propre aux tests, à la place de cookie-session
+  app.use((req, res, next) => { const c = req.get('x-essai-compte'); if (c) req.session = { user: { id: c } }; next(); });
   app.use('/mediatheque/vignette', require('../routes/mediatheque-vignette'));
   app.use('/mediatheque', require('../routes/mediatheque'));
   app.use((req, res) => res.status(404).send('introuvable'));
@@ -268,6 +277,7 @@ test('ancienne adresse de la rubrique des leçons (« lecons-filmees ») : 301 v
 test('POST /mediatheque/vue : 204 quand la vue est comptée (instance qui démarre comprise), 202 sinon, sans attendre le stockage', async () => {
   const poster = (corps, ip) => fetch(racine + '/mediatheque/vue', { method: 'POST', body: new URLSearchParams(corps), headers: { 'x-forwarded-for': ip } });
   const avant = lecturesStockage;
+  tableVuesAbsente = true; // avant la migration n° 22 : vue comptée sans détail (204)
   assert.equal((await poster({ code: 'CAP-01', n: 'eleve0001' }, '41.202.1.1')).status, 204, 'instance neuve : comptée');
   assert.equal((await poster({ code: 'CAP-01', n: 'eleve0001' }, '41.202.1.1')).status, 202, 'même navigateur, aussitôt après');
   assert.equal((await poster({ code: 'CAP-01', n: 'eleve0002' }, '41.202.1.1')).status, 204, 'autre élève, même adresse');
@@ -275,4 +285,34 @@ test('POST /mediatheque/vue : 204 quand la vue est comptée (instance qui démar
   assert.equal((await poster({ code: 'site' }, '41.202.1.1')).status, 202, 'code inconnu');
   assert.deepEqual(vuesComptees, ['video:CAP-01', 'video:CAP-01']);
   assert.equal(lecturesStockage, avant, 'le stockage n’est pas consulté');
+  tableVuesAbsente = false;
 });
+
+test('POST /mediatheque/vue : 204, vue détaillée sous l’identifiant choisi par la page (pays, appareil, format, arrivée, genre du compte connecté)', async () => {
+  const poster = (chemin, corps, h = {}) => fetch(racine + chemin, { method: 'POST', body: new URLSearchParams(corps), headers: { 'x-forwarded-for': '41.202.9.9', ...h } });
+  vuesCreees.length = 0; durees.length = 0;
+  const V = 'v' + 'a1b2c3d4e5'.repeat(2) + 'f6g7';
+  const r = await poster('/mediatheque/vue', { code: 'CAP-02', n: 'eleve0101', f: 'V', s: 'lien', v: V }, { 'x-vercel-ip-country': 'CI', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Mobile' });
+  assert.equal(r.status, 204, '204 comme avant : les pages ouvertes avant la mise en ligne comptent toujours la vue');
+  const { creeLe, ...v } = vuesCreees[0];
+  assert.ok(creeLe instanceof Date);
+  assert.deepEqual(v, { id: V, code: 'CAP-02', duree: enSecondes('CAP-02'), pays: 'CI', appareil: 'telephone', format: 'V', source: 'lien', genre: null, role: null });
+  assert.ok(!JSON.stringify(vuesCreees[0]).includes('eleve0101') && !JSON.stringify(vuesCreees[0]).includes('41.202'), 'ni identifiant du navigateur ni adresse IP');
+  // Compte connecté : genre et rôle tirés de son profil ; iPad (se présente comme un Mac) : tablette
+  const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+  assert.equal((await poster('/mediatheque/vue', { code: 'CAP-02', n: 'eleve0102', a: 'tablette', v: 'pas-un-identifiant' }, { 'x-essai-compte': 'compte-femme', 'user-agent': ipad })).status, 204);
+  assert.deepEqual([vuesCreees[1].genre, vuesCreees[1].role, vuesCreees[1].appareil], ['Femme', 'parent', 'tablette']);
+  assert.equal('id' in vuesCreees[1], false, 'identifiant mal formé (ou page plus ancienne) : identifiant donné par la base');
+  assert.equal((await poster('/mediatheque/vue', { code: 'CAP-02', n: 'eleve0102' }, { 'x-essai-compte': 'compte-femme' })).status, 202, 'même navigateur, aussitôt après');
+  assert.equal(vuesCreees.length, 2);
+  tableVuesAbsente = true;
+  assert.equal((await poster('/mediatheque/vue', { code: 'CAP-04', n: 'eleve0103' })).status, 204, 'table absente : vue comptée sans détail');
+  tableVuesAbsente = false;
+  // Temps regardé et part vue
+  const du = await poster('/mediatheque/vue/duree', { id: V, s: '40', p: '35' });
+  assert.equal(du.status, 204);
+  assert.deepEqual(durees.at(-1), { where: { id: V, secondes: 0, couvert: 0 }, data: { secondes: 40, couvert: 35 } });
+  assert.equal((await poster('/mediatheque/vue/duree', { id: 'x', s: '40' })).status, 204, 'identifiant invalide : ignoré sans erreur');
+  assert.equal(durees.length, 1);
+});
+const enSecondes = (code) => require('../services/mediatheque').enSecondes(data.VIDEOS.find((x) => x.code === code).duree);
