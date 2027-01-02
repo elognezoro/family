@@ -310,10 +310,16 @@ async function vues(prisma) {
   }
 }
 
-// Compte une vue si la vidéo est visible et ouverte au public ; renvoie true si elle est comptée
+// Compte une vue si la vidéo est ouverte au public et parue ; renvoie true si elle est comptée.
+// Fichier en ligne : vérifié d'après la liste du stockage quand l'instance la connaît. Une instance qui vient de
+// démarrer ne l'a pas encore (medias({ attendre: false }) renvoie {}) : le catalogue suffit alors, sinon la vue
+// est perdue (constaté le 2 janvier 2027 sur un serveur tout juste démarré : réponse 202, rien en base).
 async function compterVue(prisma, { code, ip, maintenant = new Date(), lesMedias }) {
-  const v = visibles(maintenant, lesMedias).find((x) => x.code === code && x.acces === 'P');
-  if (!v) return false;
+  const fiche = data.VIDEOS.find((x) => x.code === code);
+  if (!attendue(fiche, maintenant)) return false;
+  const listeConnue = !!lesMedias && Object.keys(lesMedias).length > 0;
+  const m = listeConnue ? lesMedias[code] : null;
+  if (listeConnue && !(m && (m.H || m.V))) return false;
   const cle = (ip || '?') + '|' + code, t = maintenant.getTime();
   if (t - (dernieresVues.get(cle) || 0) < DELAI_CONNEXION) return false;
   dernieresVues.set(cle, t);

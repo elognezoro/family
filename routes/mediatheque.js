@@ -120,7 +120,7 @@ router.use((err, req, res, next) => next(err instanceof URIError ? undefined : e
 router.post('/vue', async (req, res) => {
   const code = String((req.body && req.body.code) || '').slice(0, 20);
   try {
-    // Liste en cache seulement : le compteur n'attend jamais le stockage
+    // Liste en cache seulement : le compteur n'attend jamais le stockage (liste encore vide : catalogue seul)
     const compte = await mt.compterVue(prisma, { code, ip: req.ip, lesMedias: await mt.medias({ attendre: false }) });
     res.status(compte ? 204 : 202).end();
   } catch (e) {

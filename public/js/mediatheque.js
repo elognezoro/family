@@ -187,7 +187,9 @@
   // Clic sur le fond : fermeture
   dlg.addEventListener('click', function (e) { if (e.target === dlg) fermer(); });
   // ─── Compteur de visionnage : une vue quand la lecture a vraiment commencé (3 s) ───
-  // Même vidéo, même navigateur : pas de nouvelle vue avant 6 heures (le serveur filtre aussi).
+  // Même vidéo, même navigateur : pas de nouvelle vue avant 6 heures (le serveur filtre aussi). Le nombre affiché
+  // n'augmente que si le serveur a compté la vue (réponse 204) ; une vue refusée ou perdue peut être renvoyée
+  // à la prochaine ouverture.
   var compteePourCetteOuverture = false;
   var libelle = function (n) { return n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0') + '\u00a0vue' + (n > 1 ? 's' : ''); };
   function lire(cle) { try { return Number(localStorage.getItem(cle)) || 0; } catch (e) { return 0; } }
@@ -196,14 +198,21 @@
     if (!cur || cur.a !== 'P' || compteePourCetteOuverture) return;
     if (vid.currentTime < Math.min(3, (vid.duration || 3) - 0.5)) return;
     compteePourCetteOuverture = true;
-    var cle = 'mtVue:' + cur.c;
+    var x = cur, cle = 'mtVue:' + x.c;
     if (Date.now() - lire(cle) < 6 * 3600 * 1000) return;
-    garder(cle, Date.now());
-    var corps = new URLSearchParams({ code: cur.c });
-    var envoye = navigator.sendBeacon && navigator.sendBeacon('/mediatheque/vue', corps);
-    if (!envoye && window.fetch) fetch('/mediatheque/vue', { method: 'POST', body: corps, keepalive: true }).catch(function () {});
-    cur.n = (cur.n || 0) + 1;
-    document.querySelectorAll('[data-vues="' + cur.c + '"]').forEach(function (el) { el.lastChild.textContent = ' ' + libelle(cur.n); });
+    var comptee = function () {
+      garder(cle, Date.now());
+      x.n = (x.n || 0) + 1;
+      document.querySelectorAll('[data-vues="' + x.c + '"]').forEach(function (el) { el.lastChild.textContent = ' ' + libelle(x.n); });
+    };
+    var corps = new URLSearchParams({ code: x.c });
+    if (window.fetch) {
+      fetch('/mediatheque/vue', { method: 'POST', body: corps, keepalive: true, credentials: 'same-origin' })
+        .then(function (r) { if (r.status === 204) comptee(); })
+        .catch(function () { /* réseau : la vue sera renvoyée à la prochaine ouverture */ });
+    } else if (navigator.sendBeacon && navigator.sendBeacon('/mediatheque/vue', corps)) {
+      comptee(); // navigateur ancien : pas de réponse à lire
+    }
   });
   // Pas de menu « Enregistrer la vidéo sous… »
   vid.addEventListener('contextmenu', function (e) { e.preventDefault(); });
