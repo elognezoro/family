@@ -539,7 +539,7 @@ test('boutons « Abonne-toi » : vers le cours de la vidéo, trois étapes, « J
     'PUB-LEC-01': 204, 'PUB-LEC-02': 180, 'PUB-LEC-03': 162, 'PUB-LEC-04': 157, 'PUB-LEC-05': 220, 'PUB-LEC-06': 175,
     'PUB-LEC-07': 131, 'PUB-LEC-08': 215, 'PUB-LEC-09': 216,
     'CAP-01': S(145, 146, 147), 'CAP-02': T, 'CAP-04': 148, 'CAP-05': 152, 'CAP-06': T, 'CAP-07': 144, 'CAP-08': 157, 'CAP-09': S(145, 146, 147),
-    'TUT-TP-02': S(145, 146, 147), 'TUT-TP-03': 51, 'TUT-TP-04': T, 'TUT-TP-05': 157, 'TUT-TP-06': 157, 'TUT-TP-07': 152,
+    'TUT-TP-01': 5, 'TUT-TP-02': S(145, 146, 147), 'TUT-TP-03': 51, 'TUT-TP-04': T, 'TUT-TP-05': 157, 'TUT-TP-06': 157, 'TUT-TP-07': 152,
   });
   // Liste du hub (libellé du cours → numéro) : le numéro de chaque vidéo doit être celui du cours qu'elle affiche
   const HUB = {
@@ -550,14 +550,15 @@ test('boutons « Abonne-toi » : vers le cours de la vidéo, trois étapes, « J
     'Physique-Chimie 1re D': 147, 'Physique-Chimie Terminale C': 158, 'Physique-Chimie Terminale D': 159,
     'SVT 6e': 178, 'SVT 5e': 174, 'SVT 4e': 173, 'SVT 3e': 170, 'SVT 2nde A': 171, 'SVT 2nde C': 172, 'SVT 1re A': 175,
     'SVT 1re C': 176, 'SVT 1re D': 177, 'SVT Terminale A': 141, 'SVT Terminale C': 142, 'SVT Terminale D': 51,
+    'Cours du CE1': 5, // confirmé par le hub le 2 janvier 2027 (relevés du Primaire)
   };
   for (const v of data.VIDEOS.filter((x) => x.eschool)) {
     if (typeof v.eschool === 'number') assert.equal(HUB[v.cours], v.eschool, v.code + ' « ' + v.cours + ' »');
     else for (const [serie, n] of v.eschool) assert.equal(HUB[v.discipline + ' ' + serie], n, v.code + ' ' + serie);
     if (Array.isArray(v.eschool)) assert.ok(v.eschool.every(([serie]) => serie.startsWith(v.cours.replace(/^\S+ /, ''))), v.code + ' : séries du niveau affiché');
   }
-  // Sans numéro sûr : inscription générale (Physique-Chimie sans niveau, cours du CE1 à vérifier, « un cours »)
-  for (const c of ['CAP-03', 'TUT-TP-01', 'TUT-PLT-01', 'TUT-PLT-02']) assert.equal(data.VIDEOS.find((v) => v.code === c).eschool, undefined, c);
+  // Sans numéro sûr : inscription générale (Physique-Chimie sans niveau, « un cours »)
+  for (const c of ['CAP-03', 'TUT-PLT-01', 'TUT-PLT-02']) assert.equal(data.VIDEOS.find((v) => v.code === c).eschool, undefined, c);
   assert.equal(data.ESCHOOL.cours, 'https://e-school.eduweb.ci/enrol/index.php?id=');
 
   const h = await rendre('2027-01-02T12:00:00Z');
@@ -576,6 +577,11 @@ test('boutons « Abonne-toi » : vers le cours de la vidéo, trois étapes, « J
     assert.doesNotMatch(carte(v.code), /signup\.php/, v.code);
   }
   assert.doesNotMatch(c9, /signup\.php/);
+  // CE1 (n° 5, confirmé par le hub) : bouton, étapes et « J'ai déjà un compte » vers le cours
+  const u5 = 'https://e-school.eduweb.ci/enrol/index.php?id=5';
+  assert.ok(carte('TUT-TP-01').includes('<div class="mt-abo"><a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="' + u5 + '">Abonne-toi : Cours du CE1</a>' + ETAPES
+    + '<a class="mt-abo__compte" target="_blank" rel="noopener" href="' + u5 + '" aria-label="J’ai déjà un compte : Cours du CE1">J’ai déjà un compte</a></div>'));
+  assert.match(carte('TUT-TP-01'), /🔒 Le TP à faire est réservé aux abonnés/);
   // Plusieurs séries : un bouton par série, nom complet pour les lecteurs d'écran
   const c1 = carte('CAP-01');
   assert.match(c1, /<div class="mt-abo__t">Abonne-toi : Physique-Chimie 1re, choisis ta série :<\/div>/);
@@ -585,7 +591,7 @@ test('boutons « Abonne-toi » : vers le cours de la vidéo, trois étapes, « J
   const c4 = carte('TUT-TP-04');
   assert.deepEqual([...c4.slice(c4.indexOf('<div class="mt-abo">')).matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]), ['Abonne-toi : Physique-Chimie Terminale C', 'Abonne-toi : Physique-Chimie Terminale D']);
   // Inchangés : inscription générale, participation aux jeux
-  for (const c of ['CAP-03', 'TUT-TP-01']) assert.match(carte(c), /<a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="https:\/\/e-school\.eduweb\.ci\/login\/signup\.php">Abonne-toi : [^<]+<\/a>/, c);
+  for (const c of ['CAP-03']) assert.match(carte(c), /<a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="https:\/\/e-school\.eduweb\.ci\/login\/signup\.php">Abonne-toi : [^<]+<\/a>/, c);
   assert.match(carte('TUT-PLT-02'), /href="https:\/\/e-school\.eduweb\.ci\/login\/signup\.php">Abonne-toi à un cours<\/a>/);
   assert.match(carte('ANN-02'), /href="https:\/\/e-school\.eduweb\.ci\/login\/signup\.php">Crée ton compte pour participer<\/a>/);
   // Liens généraux contrôlés, inchangés
