@@ -88,6 +88,11 @@ const slug = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 const adresseVideo = (v) => `${PAGE}/video/${v.code.toLowerCase()}-${slug(v.titre)}`;
 const adresseRubrique = (r) => `${PAGE}/${r.slug}`;
+// Rubrique d'une adresse : son slug, ou une ancienne adresse (data/mediatheque.js : anciens)
+const rubriqueDeSlug = (s) => {
+  const x = String(s).toLowerCase();
+  return data.RUBRIQUES.find((r) => r.slug === x) || data.RUBRIQUES.find((r) => (r.anciens || []).includes(x)) || null;
+};
 // « tut-tp-06-l-electrolyse-de-l-eau » → « TUT-TP-06 » (null si ce n'est pas une adresse de vidéo).
 // Seul le début compte : une adresse retapée avec un accent ou coupée (« … ») mène encore à la vidéo.
 function codeDeReference(ref) {
@@ -130,7 +135,7 @@ function cible(liste, { ref, rub } = {}, maintenant = new Date()) {
     return { video: v, rubrique: null };
   }
   if (rub !== undefined) {
-    const r = data.RUBRIQUES.find((x) => x.slug === String(rub).toLowerCase());
+    const r = rubriqueDeSlug(rub);
     if (!r) return null;
     const dansR = (v) => v.code.startsWith(r.prefixe + '-');
     // Rubrique affichée (cartes visibles, réservées comprises : son lien de partage doit marcher)
@@ -148,7 +153,7 @@ function cible(liste, { ref, rub } = {}, maintenant = new Date()) {
 // null (404 : rubrique inconnue), { rediriger, statut } (vidéo inconnue, pas encore parue, retirée,
 // masquée ou réservée), sinon undefined (à résoudre avec cible()).
 function avantLecture({ ref, rub } = {}, maintenant = new Date()) {
-  if (rub !== undefined && !data.RUBRIQUES.some((r) => r.slug === String(rub).toLowerCase())) return null;
+  if (rub !== undefined && !rubriqueDeSlug(rub)) return null;
   if (ref !== undefined) {
     const code = codeDeReference(ref);
     if (!attendue(code && data.VIDEOS.find((x) => x.code === code), maintenant)) return { rediriger: PAGE, statut: 302 };

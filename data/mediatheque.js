@@ -8,8 +8,9 @@
 // - l'atelier de correction par les pairs (TUT-PLT-04) est réservé aux élèves-professeurs : sa
 //   vidéo n'est jamais publiée ici (carte fermée, sans fichier) ;
 // - une vidéo sans fichier en ligne n'apparaît pas (pas de lecteur vide) ;
-// - les parcours de leçon (PUB-LEC) paraissent chacun à sa date, le jour de leur publication sur
-//   les réseaux (12 h GMT, comme sur Facebook).
+// - les visites de leçon complète (PUB-LEC) sont visibles dès le 2 janvier 2027, avant leur sortie
+//   sur les réseaux (demande de l'utilisateur : elles incitent à l'abonnement). publieLe reste possible
+//   pour une vidéo à paraître à une date donnée.
 //
 // Champs : code, titre, texte, cycle ('0' primaire, '1' 6e-3e, '2' 2nde-Tle, '' sans cycle),
 // discipline, cours (cours à acheter, « un cours » si général, '' si aucun), prix (FCFA, abonnement
@@ -28,10 +29,12 @@
 // aucune adresse de fichier dans le dépôt, qui est public.
 
 // « Actualités » en tête (demande de l'utilisateur, 1er janvier 2027). slug : adresse de partage de la
-// rubrique (/mediatheque/<slug>), à ne jamais changer une fois publiée (liens déjà partagés).
+// rubrique (/mediatheque/<slug>), à ne jamais changer une fois publiée (liens déjà partagés) ; anciens :
+// adresses annoncées avant un changement de nom, menées (301) à la nouvelle.
 const RUBRIQUES = [
   { prefixe: 'ANN', slug: 'actualites', titre: 'Actualités' },
-  { prefixe: 'PUB-LEC', slug: 'lecons-filmees', titre: 'Leçons filmées' },
+  // Nom choisi par l'utilisateur le 2 janvier 2027 (d'abord « Leçons filmées », jamais visible)
+  { prefixe: 'PUB-LEC', slug: 'visite-une-lecon-complete', anciens: ['lecons-filmees'], titre: 'Visite une leçon complète' },
   { prefixe: 'CAP', slug: 'capsules', titre: 'Capsules' },
   { prefixe: 'TUT-TP', slug: 'tp-pas-a-pas', titre: 'TP pas à pas', intro: 'Les vidéos sont ouvertes à tous. Pour faire le TP toi-même dans le laboratoire virtuel, abonne-toi au cours.' },
   { prefixe: 'PUB-DIS', slug: 'decouvrir-une-discipline', titre: 'Découvrir une discipline' },
@@ -40,14 +43,14 @@ const RUBRIQUES = [
 ];
 
 const VIDEOS = [
-  { code: 'PUB-LEC-01', titre: 'La phrase', texte: 'Une leçon complète, avec la dictée et le laboratoire de langue.', cycle: '1', discipline: 'Français', cours: 'Français 6e', prix: 5000, acces: 'P', duree: '7:03', publieLe: '2027-01-07T12:00:00Z' },
-  { code: 'PUB-LEC-02', titre: 'Discover my school', texte: 'Fais visiter ton école en anglais, puis parle au laboratoire de langue.', cycle: '1', discipline: 'Anglais', cours: 'Anglais 5e', prix: 5000, acces: 'P', duree: '3:58', publieLe: '2027-01-23T12:00:00Z' },
-  { code: 'PUB-LEC-03', titre: 'Équations et inéquations', texte: 'La méthode pas à pas, et des manipulations GeoGebra.', cycle: '1', discipline: 'Mathématiques', cours: 'Mathématiques 4e', prix: 5000, acces: 'P', duree: '3:54', publieLe: '2027-01-11T12:00:00Z' },
-  { code: 'PUB-LEC-04', titre: 'Le conducteur ohmique', texte: 'Vérifie la loi d’Ohm par tes propres mesures.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '3:40', publieLe: '2027-01-21T12:00:00Z' },
-  { code: 'PUB-LEC-05', titre: 'Im Restaurant', texte: 'Commande ton repas en allemand, dans un maquis d’Abidjan.', cycle: '2', discipline: 'Allemand', cours: 'Allemand 2nde', prix: 10000, acces: 'P', duree: '4:12', publieLe: '2027-01-30T12:00:00Z' },
-  { code: 'PUB-LEC-06', titre: 'La mise en réserve des nutriments', texte: 'Un TP virtuel sur la glycémie et le rôle du pancréas.', cycle: '2', discipline: 'SVT', cours: 'SVT 1re A', prix: 10000, acces: 'P', duree: '4:02', publieLe: '2027-01-26T12:00:00Z' },
-  { code: 'PUB-LEC-07', titre: 'Vers l’indépendance', texte: 'Mène l’enquête : fruit de la lutte ou des réformes ?', cycle: '2', discipline: 'Histoire-Géographie', cours: 'Histoire-Géographie Terminale', prix: 10000, acces: 'P', duree: '4:11', publieLe: '2027-01-18T12:00:00Z' },
-  { code: 'PUB-LEC-08', titre: 'Conscience et mémoire', texte: 'Six philosophes, et « Le journal d’une conscience ».', cycle: '2', discipline: 'Philosophie', cours: 'Philosophie Terminale A', prix: 10000, acces: 'P', duree: '4:08', publieLe: '2027-01-28T12:00:00Z' },
+  { code: 'PUB-LEC-01', titre: 'La phrase', texte: 'Une leçon complète, avec la dictée et le laboratoire de langue.', cycle: '1', discipline: 'Français', cours: 'Français 6e', prix: 5000, acces: 'P', duree: '7:03' },
+  { code: 'PUB-LEC-02', titre: 'Discover my school', texte: 'Fais visiter ton école en anglais, puis parle au laboratoire de langue.', cycle: '1', discipline: 'Anglais', cours: 'Anglais 5e', prix: 5000, acces: 'P', duree: '3:58' },
+  { code: 'PUB-LEC-03', titre: 'Équations et inéquations', texte: 'La méthode pas à pas, et des manipulations GeoGebra.', cycle: '1', discipline: 'Mathématiques', cours: 'Mathématiques 4e', prix: 5000, acces: 'P', duree: '3:54' },
+  { code: 'PUB-LEC-04', titre: 'Le conducteur ohmique', texte: 'Vérifie la loi d’Ohm par tes propres mesures.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '3:40' },
+  { code: 'PUB-LEC-05', titre: 'Im Restaurant', texte: 'Commande ton repas en allemand, dans un maquis d’Abidjan.', cycle: '2', discipline: 'Allemand', cours: 'Allemand 2nde', prix: 10000, acces: 'P', duree: '4:12' },
+  { code: 'PUB-LEC-06', titre: 'La mise en réserve des nutriments', texte: 'Un TP virtuel sur la glycémie et le rôle du pancréas.', cycle: '2', discipline: 'SVT', cours: 'SVT 1re A', prix: 10000, acces: 'P', duree: '4:02' },
+  { code: 'PUB-LEC-07', titre: 'Vers l’indépendance', texte: 'Mène l’enquête : fruit de la lutte ou des réformes ?', cycle: '2', discipline: 'Histoire-Géographie', cours: 'Histoire-Géographie Terminale', prix: 10000, acces: 'P', duree: '4:11' },
+  { code: 'PUB-LEC-08', titre: 'Conscience et mémoire', texte: 'Six philosophes, et « Le journal d’une conscience ».', cycle: '2', discipline: 'Philosophie', cours: 'Philosophie Terminale A', prix: 10000, acces: 'P', duree: '4:08' },
   { code: 'CAP-01', titre: 'Le pendule élastique', texte: 'L’énergie change de forme, pas de valeur.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 1re', prix: 10000, acces: 'P', duree: '0:52' },
   { code: 'CAP-02', titre: 'Dosage : pourquoi le pH fait-il un saut ?', texte: 'Une seule goutte suffit.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie Terminale', prix: 10000, acces: 'P', duree: '0:55' },
   { code: 'CAP-03', titre: 'Harmattan : pourquoi la portière pique ?', texte: 'Le taxi, l’air sec et l’électricité.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie', prix: 0, acces: 'P', duree: '0:54' },
