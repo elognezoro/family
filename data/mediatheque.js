@@ -70,7 +70,7 @@ const VIDEOS = [
   { code: 'TUT-PLT-02', titre: 'Créer son compte selon son statut', texte: 'Élève, enseignant ou inspecteur, en deux minutes.', cycle: '', discipline: 'EduWeb', cours: 'un cours', prix: 0, acces: 'P', duree: '1:54' },
   // Nouvelle version (voix ElevenLabs, aucune date à l'écran), validée par l'utilisateur le 1er janvier 2027
   { code: 'TUT-PLT-03', titre: 'S’inscrire aux Jeux par niveau', texte: 'Choisis ton niveau et participe.', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'P', duree: '1:30', cta: 'participer' },
-  { code: 'TUT-TP-01', titre: 'Le microscope et l’eau potable', texte: 'Le TP du CE1, pas à pas, pour l’enseignant.', cycle: '0', discipline: 'Sciences', cours: 'Cours du CE1', prix: 15000, acces: 'P', duree: '7:27' },
+  { code: 'TUT-TP-01', titre: 'Le microscope et l’eau potable', texte: 'Le TP du CE1, pas à pas, pour l’enseignant.', cycle: '0', discipline: 'Sciences', cours: 'Cours du CE1', prix: 15000, acces: 'P', duree: '7:27', eschool: 5 },
   { code: 'TUT-TP-02', titre: 'Distillation fractionnée de trois corps purs', texte: 'Le TP, geste après geste.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 1re', prix: 10000, acces: 'P', duree: '3:56', eschool: [['1re A', 145], ['1re C', 146], ['1re D', 147]] },
   { code: 'TUT-TP-03', titre: 'De la roche au lingot', texte: 'L’exploitation d’un gisement d’or.', cycle: '2', discipline: 'SVT', cours: 'SVT Terminale D', prix: 10000, acces: 'P', duree: '5:33', eschool: 51 },
   { code: 'TUT-TP-04', titre: 'Le dosage pH-métrique', texte: 'Le TP complet, de la burette à la courbe.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie Terminale', prix: 10000, acces: 'P', duree: '7:39', eschool: [['Terminale C', 158], ['Terminale D', 159]] },
@@ -104,7 +104,8 @@ const A_LA_UNE = ['PUB-LEC-04', 'TUT-TP-02', 'CAP-09'];
 const TARIFS = { primaire: 15000, cycle1: 5000, cycle2: 10000, enseignant: { cycle1: 15000, cycle2: 20000 } };
 // Boutons « Abonne-toi » vers le cours de chaque vidéo (demande de la session hub E-School, acceptée par l'utilisateur
 // le 2 janvier 2027 : « Oui, prépare-les »). Numéros lus le 2 janvier 2027 sur la liste publique des cours « (2026) ».
-// Sans numéro sûr (Physique-Chimie sans niveau, cours du CE1 encore à vérifier), le bouton reste sur l'inscription.
+// Cours du CE1 : n° 5, confirmé le 2 janvier 2027 par le hub (relevés du Primaire).
+// Sans numéro sûr (Physique-Chimie sans niveau), le bouton reste sur l'inscription.
 const ESCHOOL = {
   inscription: 'https://e-school.eduweb.ci/login/signup.php',
   connexion: 'https://e-school.eduweb.ci/login/index.php',
