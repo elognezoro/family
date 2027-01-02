@@ -211,8 +211,8 @@ function partage(base, { video, rubrique, liste, une } = {}) {
     };
   }
   return {
-    type: 'website', titre: 'Médiathèque EduWeb : leçons filmées, capsules et TP', url: base + PAGE,
-    description: 'Leçons filmées, capsules et TP virtuels commentés pas à pas, du primaire à la Terminale. Gratuit, sur téléphone ou ordinateur.',
+    type: 'website', titre: 'Médiathèque EduWeb : visites de leçon complète, capsules et TP', url: base + PAGE,
+    description: 'Visites de leçon complète, capsules et TP virtuels commentés pas à pas, du primaire à la Terminale. Gratuit, sur téléphone ou ordinateur.',
     image: une ? base + vignetteJpeg(une.video.code) : '',
   };
 }

@@ -10,7 +10,8 @@ const APP = require('../config/app');
 // Page de la médiathèque. Même page pour chaque adresse de partage (demande de l'utilisateur,
 // 1er janvier 2027) : /mediatheque, /mediatheque/<rubrique> (rubrique choisie) et
 // /mediatheque/video/<code>-<titre> (la vidéo s'ouvre), chacune avec son aperçu de lien.
-const TITRE = 'Médiathèque — leçons filmées, capsules et TP · EduWeb';
+// Nom de la rubrique « Visite une leçon complète » repris partout, liens partagés compris (demande de l'utilisateur, 2 janvier 2027)
+const TITRE = 'Médiathèque — visites de leçon complète, capsules et TP · EduWeb';
 // Base des liens partagés : family.eduweb.ci (config/app.js), même depuis l'adresse …vercel.app de
 // l'application installée ; sur un déploiement d'aperçu Vercel, l'adresse de l'aperçu, pour que son
 // lien montre son propre aperçu (vignette, titre) avant la publication.
