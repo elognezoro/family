@@ -356,6 +356,8 @@ const M = {
   'footer.contact': { fr: 'Contact', en: 'Contact', ar: 'اتصل بنا', es: 'Contacto', ko: '연락처', zh: '联系我们', ru: 'Контакты', uk: 'Контакти' },
   'footer.how': { fr: 'Comment ça marche', en: 'How it works', ar: 'كيف يعمل', es: 'Cómo funciona', ko: '이용 방법', zh: '运作方式', ru: 'Как это работает', uk: 'Як це працює' },
   'footer.expressNeed': { fr: 'Exprimer un besoin', en: 'Express a need', ar: 'التعبير عن احتياج', es: 'Expresar una necesidad', ko: '필요 사항 등록', zh: '提交需求', ru: 'Заявить о потребности', uk: 'Заявити про потребу' },
+  // Mention de protection (textes de protection-contenus, validés par l'utilisateur) : le français fait foi
+  'footer.rights': { fr: 'Tous droits réservés. Reproduction, diffusion et adaptation interdites sans autorisation écrite d’EduWeb.', en: 'All rights reserved. Reproduction, distribution and adaptation prohibited without the written permission of EduWeb.' },
   'footer.becomeCoach': { fr: 'Devenir coach', en: 'Become a coach', ar: 'كن مدرّبًا', es: 'Conviértete en coach', ko: '코치 되기', zh: '成为教练', ru: 'Стать коучем', uk: 'Стати коучем' },
 
   // ───────────── Page Tarifs ─────────────

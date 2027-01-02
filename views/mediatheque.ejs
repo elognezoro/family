@@ -16,6 +16,8 @@
   var premiere = true;
   var actif = locals.rubActive || '';
   var partageVideo = function (v) { return v.acces === 'P'; };
+  // Vidéo « Créer son compte selon son statut », proposée seulement si elle est en ligne
+  var videoStatut = rubriques.some(function (r) { return r.videos.some(function (v) { return v.code === 'TUT-PLT-02'; }); });
 %>
 <%# Bloc d'offre : après la première rubrique de vidéos pédagogiques affichée (pas après les actualités),
     sinon à la fin de la liste %>
@@ -85,8 +87,9 @@
             <button type="button" class="mt-partager" data-partage="<%= r.adresse %>" data-titre="<%= r.titre %> — Médiathèque EduWeb" aria-label="Partager la rubrique <%= r.titre %>"><span aria-hidden="true">🔗</span> Partager</button>
           </div>
           <% if (r.intro) { %><p class="mt-rubp"><%= r.intro %></p><% } %>
+          <% var grille = function (videos, balise) { %>
           <div class="mt-grille">
-            <% r.videos.forEach(function (v) { var ouverte = v.acces === 'P'; %>
+            <% videos.forEach(function (v) { var ouverte = v.acces === 'P'; %>
               <article class="mt-carte<%= ouverte ? '' : ' mt-carte--fermee' %>" data-c="<%= v.code %>">
                 <button type="button" class="mt-carte__im" data-c="<%= v.code %>" aria-label="<%= ouverte ? 'Regarder' : 'Voir comment ouvrir' %> : <%= v.titre %>">
                   <img loading="lazy" src="<%= v.vignette %>" alt="" width="640" height="360">
@@ -95,7 +98,7 @@
                 </button>
                 <div class="mt-carte__co">
                   <small><%= v.cours && v.cours !== 'un cours' ? v.cours : r.titre %></small>
-                  <h3><% if (partageVideo(v)) { %><a href="<%= v.adresse %>" data-c="<%= v.code %>"><%= v.titre %></a><% } else { %><%= v.titre %><% } %></h3>
+                  <<%= balise %> class="mt-carte__t"><% if (partageVideo(v)) { %><a href="<%= v.adresse %>" data-c="<%= v.code %>"><%= v.titre %></a><% } else { %><%= v.titre %><% } %></<%= balise %>>
                   <% if (ouverte) { %><span class="mt-vues" data-vues="<%= v.code %>" data-n="<%= v.vues %>"><span aria-hidden="true">👁</span> <%= libelleVues(v.vues) %></span><% } %>
                   <p><%= v.texte %></p>
                   <% if (v.code.indexOf('TUT-TP-') === 0) { %><span class="mt-res">🔒 Le TP à faire est réservé aux abonnés</span><% } %>
@@ -105,12 +108,76 @@
               </article>
             <% }) %>
           </div>
+          <% } %>
+          <% if (r.groupes) { %>
+            <%# Grandes catégories (Littéraire, Scientifique), puis niveaux : blocs cachés par le filtre s'ils n'ont plus de carte %>
+            <% r.groupes.forEach(function (f) { %>
+              <div class="mt-famille" data-bloc>
+                <h3 class="mt-famille__t"><%= f.titre %></h3>
+                <div class="mt-famille__niveaux">
+                <% f.niveaux.forEach(function (g) { %>
+                  <div class="mt-niveau" data-bloc>
+                    <% if (g.niveau) { %><h4 class="mt-niveau__t"><%= g.niveau %></h4><% } %>
+                    <% grille(g.videos, 'h5') %>
+                  </div>
+                <% }) %>
+                </div>
+              </div>
+            <% }) %>
+          <% } else { grille(r.videos, 'h3'); } %>
         </section>
         <% if (premiere && r.prefixe !== 'ANN' && (!actif || actif === r.prefixe)) { premiere = false; offre(); } %>
       <% }) %>
       <% if (premiere) { offre(); } %>
       <p class="mt-vide" id="mtVide" hidden>Aucune vidéo ne correspond. Essaie un autre mot ou choisis « Tout ».</p>
     </div>
+
+    <%# Intérêt de l'abonnement pour chaque public (demande de l'utilisateur, 2 janvier 2027). Faits fixés par l'utilisateur :
+        tarifs (data/mediatheque.js), statut choisi par l'abonné (élève, enseignant, inspecteur), Encadreur d'APFC au parcours
+        de l'enseignant et aux mêmes tarifs que les enseignants du secondaire (rappelé par l'utilisateur le 2 janvier 2027),
+        mais dans ses propres groupes, APFC choisie dans le profil, primaire du CE1 au CM2. %>
+    <section class="mt-publics" id="pourquoi-s-abonner" aria-labelledby="mtPubT">
+      <h2 id="mtPubT">Pourquoi s’abonner à E-School EduWeb ?</h2>
+      <p class="mt-publics__intro">Un abonnement annuel (12 mois), par discipline et par niveau : pour apprendre, pour enseigner ou pour encadrer.</p>
+      <div class="mt-publics__g">
+        <article class="mt-public">
+          <h3><span aria-hidden="true">🎒</span> Élèves</h3>
+          <ul>
+            <li>Toutes les leçons interactives de ton niveau, dans ta discipline, à revoir autant de fois que tu veux.</li>
+            <li>Des exercices avec des explications détaillées, pour comprendre tes erreurs.</li>
+            <li>Des TP virtuels à faire toi-même, des ateliers ou un laboratoire de langue, selon la discipline.</li>
+            <li>Des devoirs pour suivre tes progrès tout au long de l’année, sur ton téléphone ou sur ton ordinateur.</li>
+          </ul>
+          <p class="mt-public__prix"><b><%= fcfa(tarifs.cycle1) %></b> par discipline de la 6e à la 3e, <b><%= fcfa(tarifs.cycle2) %></b> de la 2nde à la Terminale, <b><%= fcfa(tarifs.primaire) %></b> par classe au primaire.</p>
+        </article>
+        <article class="mt-public">
+          <h3><span aria-hidden="true">📚</span> Enseignants</h3>
+          <ul>
+            <li>Au secondaire, le cours complet de votre discipline et de votre niveau, avec un accès enseignant.</li>
+            <li>Des leçons interactives, des exercices expliqués et des TP virtuels prêts à l’emploi, pour préparer vos séances et les prolonger hors de la classe.</li>
+            <li>Des travaux pratiques que vos élèves réalisent geste par geste, même sans laboratoire équipé.</li>
+            <li>Des devoirs avec leurs corrigés, pour accompagner les progrès de vos élèves.</li>
+          </ul>
+          <p class="mt-public__prix">Tarif enseignant du secondaire : <b><%= fcfa(tarifs.enseignant.cycle1) %></b> par discipline et par niveau de la 6e à la 3e, <b><%= fcfa(tarifs.enseignant.cycle2) %></b> de la 2nde à la Terminale. Au primaire, un seul tarif pour tous : <b><%= fcfa(tarifs.primaire) %></b> par classe.</p>
+        </article>
+        <article class="mt-public">
+          <h3><span aria-hidden="true">🧭</span> Encadreurs pédagogiques</h3>
+          <p class="mt-public__qui">Inspecteurs pédagogiques (Encadreurs d’APFC) et Conseillers pédagogiques d’IEPP</p>
+          <ul>
+            <li>Les contenus mêmes que suivent les enseignants que vous encadrez et leurs élèves : leçons, exercices, TP virtuels, devoirs.</li>
+            <li>Des leçons complètes, de la situation d’apprentissage à l’évaluation, pour nourrir vos animations pédagogiques, vos visites de classe et la formation continue.</li>
+            <li>Inspecteurs d’APFC : le parcours de l’enseignant, dans des groupes qui vous sont propres. Vous indiquez votre APFC dans votre profil.</li>
+            <li>Conseillers pédagogiques d’IEPP : les contenus du primaire, du CE1 au CM2 (Maternelle, CP1 et CP2 à venir).</li>
+          </ul>
+          <%# Encadreurs d'APFC : mêmes tarifs que les enseignants du secondaire (rappel de l'utilisateur, 2 janvier 2027) %>
+          <p class="mt-public__prix">Encadreurs d’APFC : mêmes tarifs que les enseignants du secondaire, <b><%= fcfa(tarifs.enseignant.cycle1) %></b> par discipline et par niveau de la 6e à la 3e, <b><%= fcfa(tarifs.enseignant.cycle2) %></b> de la 2nde à la Terminale. Conseillers pédagogiques d’IEPP : <b><%= fcfa(tarifs.primaire) %></b> par classe au primaire.</p>
+        </article>
+      </div>
+      <div class="mt-actions">
+        <a class="btn btn--primary" target="_blank" rel="noopener" href="<%= eschool.inscription %>">Créer un compte gratuit et choisir son statut</a>
+        <% if (videoStatut) { %><button type="button" class="btn btn--ghost" data-c="TUT-PLT-02">Voir comment choisir son statut</button><% } %>
+      </div>
+    </section>
 
     <section class="mt-etapes" id="abo">
       <div>

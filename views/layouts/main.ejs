@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="<%= locals.partage ? partage.description : 'EduWeb — Plateforme de mise en relation entre familles et coachs scolaires en Côte d\'Ivoire.' %>">
   <title><%= title %></title>
+  <meta name="tdm-reservation" content="1">
+  <meta name="robots" content="noai, noimageai">
   <% if (locals.partage) { %><%- include('../partials/apercu-lien') %><% } %>
 
   <!-- Google Fonts -->

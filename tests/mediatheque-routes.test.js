@@ -245,3 +245,16 @@ test('robot : l’aperçu d’une rubrique montre les vidéos de la page (liste 
     assert.match(v, /og:image" content="[^"]+\/mediatheque\/vignette\/CAP-01\.v1\.jpg"/);
   } finally { blob.list = listeReelle; mt.viderCache(); }
 });
+
+test('ancienne adresse de la rubrique des leçons (« lecons-filmees ») : 301 vers « visite-une-lecon-complete »', async () => {
+  for (const ua of [undefined, ROBOTS.WhatsApp]) {
+    const r = await get('/mediatheque/lecons-filmees', ua);
+    assert.equal(r.status, 301, ua || 'visiteur');
+    assert.equal(r.headers.get('location'), '/mediatheque/visite-une-lecon-complete');
+  }
+  const j = await (await get('/mediatheque/visite-une-lecon-complete')).json();
+  assert.equal(j.rubActive, 'PUB-LEC');
+  assert.equal(j.title, 'Visite une leçon complète — Médiathèque EduWeb');
+  const h = await (await get('/mediatheque/video/pub-lec-05-im-restaurant', ROBOTS.Facebook)).text();
+  assert.match(h, /og:image" content="[^"]+\/mediatheque\/vignette\/PUB-LEC-05\.v1\.jpg"/, 'visite de leçon : aperçu avec vignette');
+});

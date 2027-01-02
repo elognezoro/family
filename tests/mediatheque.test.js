@@ -1,7 +1,7 @@
 // Médiathèque EduWeb (/mediatheque) : règles de l'utilisateur vérifiées sur le catalogue et la page.
 // - vidéos ouvertes à tous, TP interactifs réservés aux abonnés (aucun lien vers un TP) ;
 // - atelier des élèves-professeurs jamais publié ; pas de lecteur vide ;
-// - parcours de leçon à leur date (12 h GMT) ; aucune adresse de fichier avant la date ;
+// - visites de leçon complète visibles tout de suite ; parution datée (12 h GMT) sans adresse de fichier avant ;
 // - « abonnement annuel », bouton d'inscription, « © EduWeb – reproduction interdite », pas de
 //   téléchargement, aucune mention d'IA ni de lien Drive.
 // Exécution : npm test
@@ -29,7 +29,47 @@ test('catalogue : la vidéo des jeux est gardée et disparaît après son dernie
   data.VIDEOS.forEach((v) => assert.ok(data.RUBRIQUES.some((r) => v.code.startsWith(r.prefixe + '-')), v.code + ' sans rubrique'));
 });
 
-test('parcours de leçon : chacun à sa date de publication sur les réseaux, à 12 h GMT', () => {
+// Parution datée (publieLe) : mécanisme gardé pour l'avenir, vérifié avec l'ancien calendrier des visites
+// de leçon (chacune à sa date, 12 h GMT), remplacé le 2 janvier 2027 par une parution immédiate
+const CALENDRIER = {
+  'PUB-LEC-01': '2027-01-07', 'PUB-LEC-03': '2027-01-11', 'PUB-LEC-07': '2027-01-18', 'PUB-LEC-04': '2027-01-21',
+  'PUB-LEC-02': '2027-01-23', 'PUB-LEC-06': '2027-01-26', 'PUB-LEC-08': '2027-01-28', 'PUB-LEC-05': '2027-01-30',
+};
+// Les visites ajoutées après ce calendrier (PUB-LEC-09…) sont repoussées très loin pendant ces tests : la rubrique
+// reste vide avant la première date, comme avec l'ancien calendrier
+async function avecCalendrier(fn) {
+  const avant = data.VIDEOS.map((v) => [v, v.publieLe]);
+  data.VIDEOS.forEach((v) => {
+    if (CALENDRIER[v.code]) v.publieLe = CALENDRIER[v.code] + 'T12:00:00Z';
+    else if (v.code.startsWith('PUB-LEC-')) v.publieLe = '2099-01-01T12:00:00Z';
+  });
+  try { return await fn(); } finally { avant.forEach(([v, p]) => { if (p === undefined) delete v.publieLe; else v.publieLe = p; }); }
+}
+
+test('visites de leçon complète : visibles dès le 2 janvier 2027 (demande de l’utilisateur)', async () => {
+  const JOUR = d('2027-01-02T12:00:00Z');
+  const l = mt.visibles(JOUR, MEDIAS);
+  const lecons = l.filter((v) => v.code.startsWith('PUB-LEC'));
+  assert.deepEqual(codes(lecons), ['PUB-LEC-01', 'PUB-LEC-02', 'PUB-LEC-03', 'PUB-LEC-04', 'PUB-LEC-05', 'PUB-LEC-06', 'PUB-LEC-07', 'PUB-LEC-08', 'PUB-LEC-09']);
+  assert.deepEqual(data.VIDEOS.filter((v) => v.code.startsWith('PUB-LEC-') && v.publieLe).map((v) => v.code), [], 'aucune visite de leçon datée (publieLe reste possible pour les autres vidéos)');
+  assert.ok(lecons.every((v) => v.acces === 'P' && v.cours && v.prix > 0 && v.h && v.v), 'accès libre, abonnement au cours, deux formats');
+  // Rubrique renommée (choix de l'utilisateur), à sa place juste après « Actualités »
+  assert.equal(mt.cible(l, { rub: 'visite-une-lecon-complete' }, JOUR).rubrique.titre, 'Visite une leçon complète');
+  for (const ancienne of ['lecons-filmees', 'Lecons-Filmees']) {
+    assert.deepEqual(mt.cible(l, { rub: ancienne }, JOUR), { rediriger: '/mediatheque/visite-une-lecon-complete', statut: 301 }, 'adresse annoncée le 1er janvier : ' + ancienne);
+  }
+  assert.equal(mt.avantLecture({ rub: 'lecons-filmees' }, JOUR), undefined);
+  const page = await rendre('2027-01-02T12:00:00Z');
+  assert.deepEqual(titresRubriques(page).slice(0, 2), ['Actualités', 'Visite une leçon complète']);
+  for (const v of lecons) {
+    const carte = page.slice(page.indexOf('<article class="mt-carte" data-c="' + v.code + '"'));
+    assert.match(carte.slice(0, carte.indexOf('</article>')), new RegExp('>Abonne-toi : ' + v.cours + '</a>'), v.code + ' : bouton d’abonnement sur sa carte');
+  }
+  assert.equal(mt.aLaUne(l).video.code, 'PUB-LEC-04', 'à la une : la visite de la leçon de PC 3e');
+  assert.equal(mt.apercuAccueil(JOUR).videos[0].code, 'PUB-LEC-04', 'accueil : en tête du bandeau');
+});
+
+test('parution datée : chaque vidéo à sa date, à 12 h GMT (ancien calendrier des visites de leçon)', () => avecCalendrier(() => {
   const lec = (quand) => codes(mt.visibles(d(quand), MEDIAS)).filter((c) => c.startsWith('PUB-LEC'));
   assert.deepEqual(lec('2027-01-01T15:00:00Z'), []);
   assert.deepEqual(lec('2027-01-07T11:59:59Z'), []);
@@ -37,12 +77,7 @@ test('parcours de leçon : chacun à sa date de publication sur les réseaux, à
   assert.deepEqual(lec('2027-01-21T11:59:00Z'), ['PUB-LEC-01', 'PUB-LEC-03', 'PUB-LEC-07']);
   assert.deepEqual(lec('2027-01-21T12:00:00Z'), ['PUB-LEC-01', 'PUB-LEC-03', 'PUB-LEC-04', 'PUB-LEC-07']);
   assert.equal(lec('2027-01-30T12:00:00Z').length, 8);
-  const calendrier = Object.fromEntries(data.VIDEOS.filter((v) => v.publieLe).map((v) => [v.code, v.publieLe.slice(0, 10)]));
-  assert.deepEqual(calendrier, {
-    'PUB-LEC-01': '2027-01-07', 'PUB-LEC-03': '2027-01-11', 'PUB-LEC-07': '2027-01-18', 'PUB-LEC-04': '2027-01-21',
-    'PUB-LEC-02': '2027-01-23', 'PUB-LEC-06': '2027-01-26', 'PUB-LEC-08': '2027-01-28', 'PUB-LEC-05': '2027-01-30',
-  }, 'calendrier Metricool de janvier 2027');
-});
+}));
 
 // Vidéos non conformes supprimées de la médiathèque (fiche, vignette et fichier) le 1er janvier 2027
 // Les cinq vidéos à refaire sont revenues dans leur nouvelle version (TUT-TP-05, 06, 07, TUT-PLT-01, 03)
@@ -70,7 +105,7 @@ test('vidéos non conformes supprimées : ni fiche, ni vignette', () => {
     assert.ok(!data.VIDEOS.some((v) => v.code === c), c + ' : fiche supprimée');
     assert.ok(!fs.existsSync(path.join(__dirname, '..', 'public', 'images', 'mediatheque', c + '.webp')), c + ' : vignette supprimée');
   }
-  assert.equal(data.VIDEOS.length, 28, '22 vidéos conformes, les 5 refaites et la vidéo des jeux');
+  assert.equal(data.VIDEOS.length, 29, '22 vidéos conformes, les 5 refaites, la vidéo des jeux et PUB-LEC-09 (2 janvier 2027)');
   data.VIDEOS.forEach((v) => assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', 'images', 'mediatheque', v.code + '.webp')), v.code + ' : vignette présente'));
 });
 
@@ -85,12 +120,12 @@ test('liste du stockage : code et sens reconnus, le fichier le plus récent l’
   assert.deepEqual(m, { 'CAP-01': { H: 'u2' }, 'TUT-TP-01': { V: 'u3' }, 'PUB-LEC-04': { H: 'u4' } });
 });
 
-test('vidéo à la une : la leçon de PC 3e dès sa parution, sinon le TP de distillation', () => {
+test('vidéo à la une : la leçon de PC 3e dès sa parution, sinon le TP de distillation', () => avecCalendrier(() => {
   assert.equal(mt.aLaUne(mt.visibles(d('2027-01-01T15:00:00Z'), MEDIAS)).video.code, 'TUT-TP-02');
   const une = mt.aLaUne(mt.visibles(d('2027-01-21T12:00:00Z'), MEDIAS));
   assert.equal(une.video.code, 'PUB-LEC-04');
   assert.equal(une.image, '/images/mediatheque/une.webp?v=1');
-});
+}));
 
 function rendre(quand, demande = {}) {
   const liste = mt.visibles(d(quand), MEDIAS).map((v) => ({ ...v, vues: v.code === 'CAP-01' ? 1234 : v.code === 'CAP-02' ? 1 : 0 }));
@@ -120,14 +155,14 @@ test('page : inscription toujours proposée, abonnement annuel, mention de prote
   assert.match(h, /<b>5\u00a0000\u00a0FCFA<\/b> · abonnement annuel/);
 });
 
-test('page : rien d’un parcours de leçon avant sa date, pas même son adresse de fichier', async () => {
+test('page : rien d’un parcours de leçon avant sa date, pas même son adresse de fichier', () => avecCalendrier(async () => {
   const avant = await rendre('2027-01-06T12:00:00Z');
-  assert.doesNotMatch(avant, /PUB-LEC|La phrase|Leçons filmées/);
+  assert.doesNotMatch(avant, /PUB-LEC|La phrase|Visite une leçon complète/);
   const apres = await rendre('2027-01-07T12:00:00Z');
   assert.match(apres, /PUB-LEC-01_H-x\.mp4/);
-  assert.deepEqual(titresRubriques(apres).slice(0, 2), ['Actualités', 'Leçons filmées']);
+  assert.deepEqual(titresRubriques(apres).slice(0, 2), ['Actualités', 'Visite une leçon complète']);
   assert.doesNotMatch(apres, /PUB-LEC-0[2-8]/);
-});
+}));
 
 test('compteur de visionnage : affiché sur chaque vidéo publique, pas sur la carte fermée', async () => {
   const h = await rendre('2027-01-01T15:00:00Z');
@@ -150,7 +185,7 @@ test('compteur de visionnage : une vue par vidéo publique et parue, pas deux fo
   assert.equal(await vue('CAP-01', '2.2.2.2'), true, 'autre connexion');
   assert.equal(await vue('CAP-01', '1.1.1.1', new Date(quand.getTime() + 11 * 60 * 1000)), true, 'dix minutes plus tard');
   assert.equal(await vue('PUB-DIS-01', '1.1.1.1'), false, 'vidéo supprimée : jamais comptée');
-  assert.equal(await vue('PUB-LEC-04', '1.1.1.1'), false, 'parcours pas encore paru');
+  assert.equal(await avecCalendrier(() => vue('PUB-LEC-04', '1.1.1.1')), false, 'vidéo pas encore parue');
   assert.equal(await vue('CAP-07', '1.1.1.1'), false, 'vidéo sans fichier');
   assert.equal(await vue('site', '1.1.1.1'), false, 'code inconnu (la ligne « site » de SiteStat n’est jamais touchée)');
   assert.deepEqual(lignes, { 'video:CAP-01': 3 });
@@ -158,7 +193,7 @@ test('compteur de visionnage : une vue par vidéo publique et parue, pas deux fo
 });
 
 
-test('accueil : bandeau de la médiathèque, avec des vidéos publiques déjà parues', () => {
+test('accueil : bandeau de la médiathèque, avec des vidéos publiques déjà parues', () => avecCalendrier(() => {
   const a = mt.apercuAccueil(d('2027-01-01T18:00:00Z'));
   assert.equal(a.videos.length, 3);
   assert.ok(a.videos.every((v) => !v.code.startsWith('PUB-LEC')), 'aucun parcours avant sa date');
@@ -167,7 +202,7 @@ test('accueil : bandeau de la médiathèque, avec des vidéos publiques déjà p
   const vue = require('fs').readFileSync(path.join(__dirname, '..', 'views', 'index.ejs'), 'utf8');
   assert.match(vue, /href="\/mediatheque" class="btn btn--amber btn--lg">🎬 Médiathèque/, 'bouton dans le haut de l’accueil');
   assert.match(vue, /<section class="mt-accueil"/, 'bandeau sous le haut de page');
-});
+}));
 
 test('rubrique « Actualités » en tête, bloc d’offre après la première rubrique pédagogique', async () => {
   assert.equal(data.RUBRIQUES[0].prefixe, 'ANN');
@@ -197,7 +232,7 @@ test('adresses de partage : une par rubrique et une par vidéo, uniques et stabl
   data.VIDEOS.forEach((v) => assert.equal(mt.codeDeReference(mt.adresseVideo(v).split('/').pop()), v.code, v.code + ' : adresse relue'));
 });
 
-test('adresse de vidéo : ouvre la vidéo parue ; ancienne adresse → nouvelle ; sinon retour à la médiathèque', () => {
+test('adresse de vidéo : ouvre la vidéo parue ; ancienne adresse → nouvelle ; sinon retour à la médiathèque', () => avecCalendrier(() => {
   const JOUR = d('2027-01-01T15:00:00Z');
   const l = mt.visibles(JOUR, MEDIAS);
   const ok = mt.cible(l, { ref: 'tut-tp-06-l-electrolyse-de-l-eau' }, JOUR);
@@ -215,24 +250,25 @@ test('adresse de vidéo : ouvre la vidéo parue ; ancienne adresse → nouvelle 
   assert.deepEqual(mt.cible(l, { ref: 'nimporte-quoi' }, JOUR), retour);
   assert.equal(mt.cible(mt.visibles(d('2027-01-07T12:00:00Z'), MEDIAS), { ref: 'pub-lec-01-la-phrase' }, d('2027-01-07T12:00:00Z')).video.code, 'PUB-LEC-01', 'à sa date');
   assert.deepEqual(mt.cible(mt.visibles(d('2027-06-06T00:00:00Z'), MEDIAS), { ref: mt.adresseVideo(data.VIDEOS.find((v) => v.code === 'ANN-02')).split('/').pop() }, d('2027-06-06T00:00:00Z')), retour, 'annonce retirée');
-});
+}));
 
-test('adresse de rubrique : rubrique choisie ; inconnue → 404 ; vide → médiathèque', () => {
+test('adresse de rubrique : rubrique choisie ; inconnue → 404 ; vide → médiathèque', () => avecCalendrier(() => {
   const JOUR = d('2027-01-01T15:00:00Z');
   const l = mt.visibles(JOUR, MEDIAS);
   assert.equal(mt.cible(l, { rub: 'capsules' }, JOUR).rubrique.prefixe, 'CAP');
   assert.deepEqual(mt.cible(l, { rub: 'Capsules' }, JOUR), { rediriger: '/mediatheque/capsules', statut: 301 });
   assert.equal(mt.cible(l, { rub: 'inconnue' }, JOUR), null);
   assert.equal(mt.cible(l, { rub: 'vue' }, JOUR), null, 'GET /mediatheque/vue : 404');
-  assert.deepEqual(mt.cible(l, { rub: 'lecons-filmees' }, d('2027-01-01T15:00:00Z')), { rediriger: '/mediatheque', statut: 302 }, 'avant le premier parcours');
-  assert.equal(mt.cible(mt.visibles(d('2027-01-07T12:00:00Z'), MEDIAS), { rub: 'lecons-filmees' }, d('2027-01-07T12:00:00Z')).rubrique.prefixe, 'PUB-LEC');
-});
+  assert.deepEqual(mt.cible(l, { rub: 'visite-une-lecon-complete' }, d('2027-01-01T15:00:00Z')), { rediriger: '/mediatheque', statut: 302 }, 'avant la première vidéo');
+  assert.deepEqual(mt.cible(l, { rub: 'lecons-filmees' }, d('2027-01-01T15:00:00Z')), { rediriger: '/mediatheque', statut: 302 }, 'ancienne adresse, avant la première vidéo');
+  assert.equal(mt.cible(mt.visibles(d('2027-01-07T12:00:00Z'), MEDIAS), { rub: 'visite-une-lecon-complete' }, d('2027-01-07T12:00:00Z')).rubrique.prefixe, 'PUB-LEC');
+}));
 
 test('page : liens de partage, rubrique choisie par l’adresse, vidéo ouverte par l’adresse', async () => {
   const h = await rendre('2027-01-01T15:00:00Z');
   assert.match(h, /<a href="\/mediatheque\/capsules" data-rub-lien="CAP">Capsules<\/a>/);
   assert.match(h, /data-partage="\/mediatheque\/capsules" data-titre="Capsules — Médiathèque EduWeb"/);
-  assert.match(h, /<h3><a href="\/mediatheque\/video\/tut-tp-06-l-electrolyse-de-l-eau" data-c="TUT-TP-06">L’électrolyse de l’eau<\/a><\/h3>/);
+  assert.match(h, /<h3 class="mt-carte__t"><a href="\/mediatheque\/video\/tut-tp-06-l-electrolyse-de-l-eau" data-c="TUT-TP-06">L’électrolyse de l’eau<\/a><\/h3>/);
   assert.match(h, /id="mtPartage" hidden/);
   assert.match(h, /data-rub="" data-url="\/mediatheque" data-titre="Médiathèque" aria-pressed="true">Tout</);
   assert.doesNotMatch(h, /class="mt-rubrique"[^>]* hidden>/, 'aucune rubrique cachée sans choix');
@@ -312,7 +348,7 @@ test('compteur de visionnage partout où une vidéo est montrée : cartes, vidé
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'views', 'index.ejs'), 'utf8'), /class="mt-accueil__vues"><span aria-hidden="true">👁<\/span> <%= v\.libelleVues %>/);
 });
 
-test('avant lecture : adresse inconnue ou vidéo non parue, sans lire la base ni le stockage', () => {
+test('avant lecture : adresse inconnue ou vidéo non parue, sans lire la base ni le stockage', () => avecCalendrier(() => {
   const JOUR = d('2027-01-01T15:00:00Z');
   assert.equal(mt.avantLecture({ rub: 'wp-login.php' }, JOUR), null);
   assert.equal(mt.avantLecture({ rub: 'vue' }, JOUR), null);
@@ -321,7 +357,7 @@ test('avant lecture : adresse inconnue ou vidéo non parue, sans lire la base ni
   assert.deepEqual(mt.avantLecture({ ref: 'pub-lec-05-im-restaurant' }, JOUR), { rediriger: '/mediatheque', statut: 302 }, 'pas encore parue');
   assert.equal(mt.avantLecture({ ref: 'pub-lec-05-im-restaurant' }, d('2027-01-30T12:00:00Z')), undefined, 'à sa date');
   assert.equal(mt.avantLecture({ ref: 'cap-01' }, JOUR), undefined);
-});
+}));
 
 test('rubrique dont les cartes visibles sont réservées : son lien de partage mène bien à elle', () => {
   const JOUR = d('2027-02-01T00:00:00Z');
@@ -356,7 +392,7 @@ test('vignette d’aperçu préparée pour chaque vidéo, d’après sa vignette
   }
 });
 
-test('aperçu d’après le catalogue seul : mêmes règles que la page (rien avant la date)', () => {
+test('aperçu d’après le catalogue seul : mêmes règles que la page (rien avant la date)', () => avecCalendrier(() => {
   const base = 'https://family.eduweb.ci', JOUR = d('2027-01-01T15:00:00Z');
   const v = mt.apercuCatalogue(base, { ref: 'tut-tp-06-l-electrolyse-de-l-eau' }, JOUR);
   assert.equal(v.video.code, 'TUT-TP-06');
@@ -366,12 +402,12 @@ test('aperçu d’après le catalogue seul : mêmes règles que la page (rien av
   assert.deepEqual(mt.apercuCatalogue(base, { ref: 'pub-lec-05-im-restaurant' }, JOUR), { rediriger: '/mediatheque', statut: 302 });
   assert.equal(mt.apercuCatalogue(base, { ref: 'pub-lec-05-im-restaurant' }, d('2027-01-30T12:00:00Z')).partage.url, base + '/mediatheque/video/pub-lec-05-im-restaurant');
   assert.equal(mt.apercuCatalogue(base, { rub: 'inconnue' }, JOUR), null);
-  assert.deepEqual(mt.apercuCatalogue(base, { rub: 'lecons-filmees' }, JOUR), { rediriger: '/mediatheque', statut: 302 });
+  assert.deepEqual(mt.apercuCatalogue(base, { rub: 'visite-une-lecon-complete' }, JOUR), { rediriger: '/mediatheque', statut: 302 });
   assert.equal(mt.apercuCatalogue(base, { rub: 'capsules' }, JOUR).partage.url, base + '/mediatheque/capsules');
   assert.deepEqual(mt.apercuCatalogue(base, { rub: 'Capsules' }, JOUR), { rediriger: '/mediatheque/capsules', statut: 301 });
   assert.deepEqual(mt.apercuCatalogue(base, { rub: 'decouvrir-une-discipline' }, JOUR), { rediriger: '/mediatheque', statut: 302 }, 'rubrique vide');
   assert.match(mt.apercuCatalogue(base, {}, JOUR).partage.image, /\/mediatheque\/vignette\/TUT-TP-02\.v1\.jpg$/);
-});
+}));
 
 test('page d’aperçu des robots : balises complètes, sans rien d’autre à charger', async () => {
   const base = 'https://family.eduweb.ci';
@@ -409,4 +445,82 @@ test('vignette remplacée sans relancer le script : jamais l’ancien aperçu, c
     const m = await sharp(j).metadata();
     assert.deepEqual([m.format, m.width, m.height], ['jpeg', 640, 360]);
   } finally { if (avant === undefined) delete v.vignetteV; else v.vignetteV = avant; }
+});
+
+test('« Visite une leçon complète » : Littéraire puis Scientifique, et par niveau à l’intérieur (demande de l’utilisateur)', async () => {
+  const JOUR = d('2027-01-02T12:00:00Z');
+  const r = mt.rubriques(mt.visibles(JOUR, MEDIAS)).find((x) => x.prefixe === 'PUB-LEC');
+  const plan = r.groupes.map((f) => [f.titre, f.niveaux.map((g) => [g.niveau, codes(g.videos)])]);
+  assert.deepEqual(plan, [
+    ['Littéraire', [['6e', ['PUB-LEC-01']], ['5e', ['PUB-LEC-02']], ['2nde', ['PUB-LEC-05']], ['Terminale', ['PUB-LEC-07', 'PUB-LEC-08', 'PUB-LEC-09']]]],
+    ['Scientifique', [['4e', ['PUB-LEC-03']], ['3e', ['PUB-LEC-04']], ['1re', ['PUB-LEC-06']]]],
+  ]);
+  // Chaque visite de leçon a une grande catégorie et un niveau connus (jamais rangée dans « Autres »)
+  data.VIDEOS.filter((v) => v.code.startsWith('PUB-LEC')).forEach((v) => {
+    assert.ok(data.NIVEAUX.includes(v.niveau), v.code + ' : niveau');
+    assert.ok(data.FAMILLES.some((f) => f.disciplines.includes(v.discipline)), v.code + ' : discipline classée');
+  });
+  // Une vidéo hors des listes n'est jamais perdue : discipline inconnue, ou discipline connue à un niveau inconnu
+  const horsListes = [{ ...r.videos[0], code: 'PUB-LEC-98', discipline: 'Musique', niveau: '3e' }, { ...r.videos[0], code: 'PUB-LEC-99', discipline: 'Philosophie', niveau: 'Licence' }];
+  const rAutres = mt.rubriques([r.videos[0], ...horsListes])[0];
+  assert.deepEqual(rAutres.groupes.map((f) => [f.titre, f.niveaux.map((g) => [g.niveau, codes(g.videos)])]),
+    [['Littéraire', [['6e', ['PUB-LEC-01']]]], ['Autres', [['', ['PUB-LEC-98', 'PUB-LEC-99']]]]]);
+  const hAutres = await ejs.renderFile(path.join(__dirname, '..', 'views', 'mediatheque.ejs'), {
+    rubriques: [rAutres], une: null, disciplines: [], nombre: 3, rubActive: '', videoActive: '', titrePage: 'Médiathèque', lecteur: '[]',
+    tarifs: data.TARIFS, eschool: data.ESCHOOL, fcfa: mt.fcfa, libelleVues: mt.libelleVues, v: () => 'test',
+  });
+  const blocAutres = hAutres.slice(hAutres.indexOf('<h3 class="mt-famille__t">Autres</h3>'));
+  assert.ok(hAutres.includes('<h3 class="mt-famille__t">Autres</h3>'));
+  assert.deepEqual([...blocAutres.matchAll(/<article class="mt-carte" data-c="([^"]+)"/g)].map((m) => m[1]), ['PUB-LEC-98', 'PUB-LEC-99'], 'rendues sous « Autres »');
+  assert.doesNotMatch(blocAutres.slice(0, blocAutres.indexOf('<article')), /mt-niveau__t/, '« Autres » : sans titre de niveau');
+  // Page : titres dans l'ordre, cartes sous leur niveau ; les autres rubriques ne sont pas classées
+  const h = await rendre('2027-01-02T12:00:00Z');
+  const sec = h.slice(h.indexOf('id="visite-une-lecon-complete"'), h.indexOf('id="capsules"'));
+  assert.deepEqual([...sec.matchAll(/<h3 class="mt-famille__t">([^<]+)<\/h3>/g)].map((m) => m[1]), ['Littéraire', 'Scientifique']);
+  assert.deepEqual([...sec.matchAll(/<h4 class="mt-niveau__t">([^<]+)<\/h4>/g)].map((m) => m[1]), ['6e', '5e', '2nde', 'Terminale', '4e', '3e', '1re']);
+  assert.deepEqual([...sec.matchAll(/<article class="mt-carte" data-c="([^"]+)"/g)].map((m) => m[1]),
+    ['PUB-LEC-01', 'PUB-LEC-02', 'PUB-LEC-05', 'PUB-LEC-07', 'PUB-LEC-08', 'PUB-LEC-09', 'PUB-LEC-03', 'PUB-LEC-04', 'PUB-LEC-06']);
+  assert.match(sec, /<h5 class="mt-carte__t"><a href="\/mediatheque\/video\/pub-lec-01-la-phrase"/, 'titre de carte sous les niveaux');
+  assert.equal((sec.match(/data-bloc/g) || []).length, 2 + 7, 'catégories et niveaux cachés par le filtre s’ils sont vides');
+  assert.doesNotMatch(h.slice(h.indexOf('id="capsules"')), /mt-famille/, 'capsules : sans classement');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8');
+  assert.match(js, /querySelectorAll\('\[data-bloc\]'\)\.forEach\(function \(b\) \{ b\.hidden = !b\.querySelector\('\.mt-carte:not\(\[hidden\]\)'\); \}\)/);
+  const iCartes = js.indexOf('carte.hidden = !ok;'), iBlocs = js.indexOf("querySelectorAll('[data-bloc]')"), iRub = js.indexOf('sec.hidden = !vus;');
+  assert.ok(iCartes > 0 && iCartes < iBlocs && iBlocs < iRub, 'blocs calculés après le filtre des cartes, avant la rubrique');
+  // Titres de carte sous les niveaux (h5) : même police que les autres titres de carte (h3)
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'style.css'), 'utf8'), /\.mt-carte__t \{ font-size: 1\.16rem; font-family: var\(--font-title\); font-weight: 600; line-height: 1\.2; \}/);
+});
+
+test('« Pourquoi s’abonner » : élèves, enseignants, encadreurs pédagogiques, aux tarifs de l’utilisateur', async () => {
+  const h = await rendre('2027-01-02T12:00:00Z');
+  const debut = h.indexOf('<section class="mt-publics" id="pourquoi-s-abonner"');
+  assert.ok(debut > 0 && debut < h.indexOf('<section class="mt-etapes" id="abo">'), 'avant les étapes de l’abonnement');
+  const sec = h.slice(debut, h.indexOf('</section>', debut)).replace(/[\u00a0\u202f]/g, ' ');
+  assert.deepEqual([...sec.matchAll(/<h3><span aria-hidden="true">[^<]+<\/span> ([^<]+)<\/h3>/g)].map((m) => m[1]), ['Élèves', 'Enseignants', 'Encadreurs pédagogiques']);
+  assert.match(sec, /Inspecteurs pédagogiques \(Encadreurs d’APFC\) et Conseillers pédagogiques d’IEPP/);
+  assert.match(sec, /abonnement annuel \(12 mois\)/);
+  // Tarifs de data/mediatheque.js (fixés par l'utilisateur le 12 décembre 2026)
+  assert.deepEqual(data.TARIFS, { primaire: 15000, cycle1: 5000, cycle2: 10000, enseignant: { cycle1: 15000, cycle2: 20000 } });
+  assert.match(sec, /<b>5 000 FCFA<\/b> par discipline de la 6e à la 3e, <b>10 000 FCFA<\/b> de la 2nde à la Terminale, <b>15 000 FCFA<\/b> par classe au primaire/);
+  assert.match(sec, /Tarif enseignant du secondaire : <b>15 000 FCFA<\/b> par discipline et par niveau de la 6e à la 3e, <b>20 000 FCFA<\/b> de la 2nde à la Terminale\. Au primaire, un seul tarif pour tous : <b>15 000 FCFA<\/b> par classe\./);
+  assert.match(sec, /<li>Au secondaire, le cours complet de votre discipline et de votre niveau, avec un accès enseignant\.<\/li>/, 'accès enseignant : au secondaire seulement');
+  // Calculateur : primaire limité aux niveaux qui ont des contenus
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8');
+  assert.match(js, /var P1 = \['CE1', 'CE2', 'CM1', 'CM2'\]/);
+  assert.doesNotMatch(js, /'CP1'|'CP2'|Maternelle'/);
+  assert.match(sec, /Inspecteurs d’APFC : le parcours de l’enseignant, dans des groupes qui vous sont propres/);
+  // Encadreurs d'APFC : mêmes tarifs que les enseignants du secondaire (rappel de l'utilisateur, 2 janvier 2027)
+  const encadreurs = sec.slice(sec.indexOf('Encadreurs pédagogiques</h3>'));
+  assert.match(encadreurs, /Encadreurs d’APFC : mêmes tarifs que les enseignants du secondaire, <b>15 000 FCFA<\/b> par discipline et par niveau de la 6e à la 3e, <b>20 000 FCFA<\/b> de la 2nde à la Terminale\. Conseillers pédagogiques d’IEPP : <b>15 000 FCFA<\/b> par classe au primaire\./);
+  assert.match(sec, /du CE1 au CM2 \(Maternelle, CP1 et CP2 à venir\)/, 'primaire : seuls les niveaux qui ont des contenus');
+  assert.match(sec, new RegExp('<a class="btn btn--primary" target="_blank" rel="noopener" href="' + data.ESCHOOL.inscription + '">Créer un compte gratuit et choisir son statut</a>'));
+  assert.match(sec, /<button type="button" class="btn btn--ghost" data-c="TUT-PLT-02">Voir comment choisir son statut<\/button>/, 'vidéo du statut, en ligne');
+  assert.doesNotMatch(sec, /\bIA\b|intelligence artificielle|télécharg/i);
+  // Sans la vidéo du statut en ligne : pas de bouton qui n'ouvrirait rien
+  const sans = await ejs.renderFile(path.join(__dirname, '..', 'views', 'mediatheque.ejs'), {
+    rubriques: [], une: null, disciplines: [], nombre: 0, rubActive: '', videoActive: '', titrePage: 'Médiathèque', lecteur: '[]',
+    tarifs: data.TARIFS, eschool: data.ESCHOOL, fcfa: mt.fcfa, libelleVues: mt.libelleVues, v: () => 'test',
+  });
+  assert.match(sans, /id="pourquoi-s-abonner"/);
+  assert.doesNotMatch(sans, /data-c="TUT-PLT-02"/);
 });

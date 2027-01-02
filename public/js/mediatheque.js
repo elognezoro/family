@@ -42,6 +42,8 @@
         carte.hidden = !ok;
         if (ok) { vus++; n++; }
       });
+      // Catégories et niveaux (« Visite une leçon complète ») : cachés s'ils n'ont plus de carte affichée
+      sec.querySelectorAll('[data-bloc]').forEach(function (b) { b.hidden = !b.querySelector('.mt-carte:not([hidden])'); });
       sec.hidden = !vus;
     });
     $('mtNb').textContent = n ? n + (n > 1 ? ' vidéos' : ' vidéo') : 'Aucune vidéo ne correspond. Essaie un autre mot ou choisis « Tout ».';
@@ -196,6 +198,14 @@
   });
   // Pas de menu « Enregistrer la vidéo sous… »
   vid.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  // Protection des contenus (demande de l'utilisateur, 2 janvier 2027) : ni menu « Enregistrer l'image »,
+  // ni glisser-déposer des vignettes et des vidéos
+  ['contextmenu', 'dragstart'].forEach(function (type) {
+    document.querySelector('.mediatheque').addEventListener(type, function (e) {
+      var el = e.target.nodeType === 1 ? e.target : e.target.parentElement; // sélection de texte glissée : nœud texte
+      if (el && el.closest('img, video')) e.preventDefault();
+    });
+  });
   vid.addEventListener('ended', function () {
     if (!cur || !cur.co) return;
     if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen();
@@ -211,10 +221,11 @@
   $('mtRevoir').addEventListener('click', function () { $('mtFin').hidden = true; vid.currentTime = 0; vid.play(); });
 
   // ─── Calculateur de l'abonnement annuel élève ───
-  var P1 = ['CP1', 'CP2', 'CE1', 'CE2', 'CM1', 'CM2'], C1 = ['6e', '5e', '4e', '3e'];
+  // Primaire : seuls les niveaux qui ont des contenus (Maternelle, CP1 et CP2 à venir, consigne de l'utilisateur)
+  var P1 = ['CE1', 'CE2', 'CM1', 'CM2'], C1 = ['6e', '5e', '4e', '3e'];
   var C2 = [['2nde', ['A', 'C']], ['1re', ['A1', 'A2', 'C', 'D']], ['Terminale', ['A1', 'A2', 'C', 'D']]]
     .reduce(function (l, nz) { return l.concat(nz[1].map(function (s) { return nz[0] + ' ' + s; })); }, []);
-  [['Primaire', P1], ['Secondaire, 1er cycle', C1], ['Secondaire, 2nd cycle, par série', C2]].forEach(function (g) {
+  [['Primaire, du CE1 au CM2', P1], ['Secondaire, 1er cycle', C1], ['Secondaire, 2nd cycle, par série', C2]].forEach(function (g) {
     var og = document.createElement('optgroup');
     og.label = g[0];
     g[1].forEach(function (n) { og.appendChild(new Option(n, n)); });
