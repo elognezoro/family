@@ -27,6 +27,8 @@
 // TUT-PLT-01, TUT-PLT-03, TUT-PLT-04, TUT-TP-05, TUT-TP-06, TUT-TP-07 (les vidéos à refaire reviennent
 // dans leur nouvelle version, validée par l'utilisateur : TUT-TP-05, TUT-PLT-03, TUT-PLT-01, TUT-TP-06 et TUT-TP-07 le 1er janvier 2027), PUB-PLT-01, PUB-PLT-02, PUB-DIS-01 à 04, ANN-01. La vidéo des jeux (ANN-02)
 // est gardée à sa demande. Les fichiers du PC et du Drive ne sont pas concernés.
+// Exception décidée par l'utilisateur le 2 janvier 2027 (« Oui, remets-les ») : PUB-DIS-02 (dissertation de philo) et
+// PUB-DIS-04 (microscope au primaire), vidéos courtes commentées par une voix, reviennent dans « Découvrir une discipline ».
 // Les fichiers vidéo sont dans Vercel Blob (services/mediatheque.js, scripts/mediatheque-envoyer.js) :
 // aucune adresse de fichier dans le dépôt, qui est public.
 
@@ -65,6 +67,9 @@ const VIDEOS = [
   { code: 'CAP-07', titre: 'Assise dans le gbaka, Awa est-elle immobile ?', texte: 'Tout dépend du référentiel.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 2nde C', prix: 10000, acces: 'P', duree: '0:54', eschool: 144 },
   { code: 'CAP-08', titre: 'Citron, eau, savon : la règle du pH', texte: '« Seuls les acides brûlent » : vrai ou faux ?', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 3e', prix: 5000, acces: 'P', duree: '1:02', eschool: 157 },
   { code: 'CAP-09', titre: 'Du pétrole brut au carburant', texte: 'La tour qui trie les molécules.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 1re', prix: 10000, acces: 'P', duree: '0:58', eschool: [['1re A', 145], ['1re C', 146], ['1re D', 147]] },
+  // Rubrique « Découvrir une discipline » : exception de l'utilisateur du 2 janvier 2027 (voir plus haut)
+  { code: 'PUB-DIS-02', titre: 'La dissertation de philo, pas à pas (Tle A)', texte: 'De l’introduction à la conclusion : la leçon, les exercices expliqués et l’atelier de dissertation.', cycle: '2', discipline: 'Philosophie', cours: 'Philosophie Terminale A', prix: 10000, acces: 'P', duree: '1:10', eschool: 215 },
+  { code: 'PUB-DIS-04', titre: 'Le microscope au primaire, du CE1 au CM2', texte: '13 TP d’Éveil au milieu du CE1 au CM2, de 2 à 4 dans le cours de chaque classe, sur un téléphone, une tablette ou un ordinateur.', cycle: '0', discipline: 'Sciences', cours: 'Cours de ta classe, du CE1 au CM2', prix: 15000, acces: 'P', duree: '1:15' },
   // Nouvelle version (voix de l'auteur, aucun code à l'écran), validée par l'utilisateur le 1er janvier 2027
   { code: 'TUT-PLT-01', titre: 'S’abonner aux cours', texte: 'Le parcours complet, du panier au paiement.', cycle: '', discipline: 'EduWeb', cours: 'un cours', prix: 0, acces: 'P', duree: '3:12' },
   { code: 'TUT-PLT-02', titre: 'Créer son compte selon son statut', texte: 'Élève, enseignant ou inspecteur, en deux minutes.', cycle: '', discipline: 'EduWeb', cours: 'un cours', prix: 0, acces: 'P', duree: '1:54' },
