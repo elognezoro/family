@@ -7,11 +7,32 @@
     vidéo à ouvrir), titrePage, baseLiens (base des liens partagés), indisponible (vidéo ou rubrique de l'adresse
     momentanément sans fichier) ; r.adresse et v.adresse (services/mediatheque.js). %>
 <%
+  var echap = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); };
+  // Cours E-School de la vidéo (champ eschool) : [[série, adresse], …], vide si aucun numéro sûr
+  var coursDe = function (v) {
+    var l = typeof v.eschool === 'number' ? [['', v.eschool]] : (Array.isArray(v.eschool) ? v.eschool : []);
+    return l.filter(function (c) { return Number.isInteger(c[1]) && c[1] > 0; }).map(function (c) { return [c[0], eschool.cours + c[1]]; });
+  };
+  // Bloc « Abonne-toi » d'une carte, repris tel quel par le lecteur et l'écran de fin (public/js/mediatheque.js)
   function coursCta(v, classe) {
-    if (v.cta === 'participer') return '<a class="btn ' + (classe || 'btn--primary') + ' mt-cta" target="_blank" rel="noopener" href="' + eschool.inscription + '">Crée ton compte pour participer</a>';
+    var c = 'btn ' + (classe || 'btn--primary') + ' mt-cta';
+    if (v.cta === 'participer') return '<a class="' + c + '" target="_blank" rel="noopener" href="' + eschool.inscription + '">Crée ton compte pour participer</a>';
     if (!v.cours) return '';
     var libelle = v.cours === 'un cours' ? 'Abonne-toi à un cours' : 'Abonne-toi : ' + v.cours;
-    return '<a class="btn ' + (classe || 'btn--primary') + ' mt-cta" target="_blank" rel="noopener" href="' + eschool.inscription + '">' + libelle.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</a>';
+    var cours = v.cours === 'un cours' ? [] : coursDe(v);
+    if (!cours.length) return '<a class="' + c + '" target="_blank" rel="noopener" href="' + eschool.inscription + '">' + echap(libelle) + '</a>';
+    var lien = function (url, classeLien, texte, aria) {
+      return '<a class="' + classeLien + '" target="_blank" rel="noopener" href="' + url + '"' + (aria ? ' aria-label="' + echap(aria) + '"' : '') + '>' + echap(texte) + '</a>';
+    };
+    var etapes = '<ol class="mt-abo__etapes"><li>Crée ton compte.</li><li>Confirme ton courriel.</li><li>Paie l’abonnement annuel : ton cours s’ouvre dès que le paiement est validé.</li></ol>';
+    if (cours.length === 1) {
+      return '<div class="mt-abo">' + lien(cours[0][1], c, libelle) + etapes + lien(cours[0][1], 'mt-abo__compte', 'J’ai déjà un compte', 'J’ai déjà un compte : ' + v.cours) + '</div>';
+    }
+    // Vidéo commune à plusieurs séries : un bouton par série ; le même bouton sert à qui a déjà un compte
+    var matiere = v.cours.replace(/ (\d.*|Terminale)$/, '');
+    return '<div class="mt-abo"><div class="mt-abo__t">' + echap(libelle) + ', choisis ta série :</div><div class="mt-abo__series">'
+      + cours.map(function (x) { return lien(x[1], c, x[0], 'Abonne-toi : ' + matiere + ' ' + x[0]); }).join('')
+      + '</div>' + etapes + '<div class="mt-abo__compte">Déjà un compte ? Choisis aussi ta série ci-dessus.</div></div>';
   }
   var premiere = true;
   var actif = locals.rubActive || '';
