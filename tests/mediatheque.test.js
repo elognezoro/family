@@ -524,3 +524,16 @@ test('« Pourquoi s’abonner » : élèves, enseignants, encadreurs pédagogiqu
   assert.match(sans, /id="pourquoi-s-abonner"/);
   assert.doesNotMatch(sans, /data-c="TUT-PLT-02"/);
 });
+
+test('« Leçons filmées » n’apparaît plus nulle part, liens partagés compris (demande de l’utilisateur, 2 janvier 2027)', async () => {
+  const base = 'https://family.eduweb.ci';
+  const l = mt.visibles(d('2027-01-02T12:00:00Z'), MEDIAS);
+  const p = mt.partage(base, { liste: l });
+  assert.equal(p.titre, 'Médiathèque EduWeb : visites de leçon complète, capsules et TP');
+  assert.match(p.description, /^Visites de leçon complète, capsules et TP virtuels/);
+  const textes = [JSON.stringify(p), await rendre('2027-01-02T12:00:00Z')];
+  for (const f of ['routes/mediatheque.js', 'services/mediatheque.js', 'views/index.ejs', 'views/mediatheque.ejs', 'views/mediatheque-apercu.ejs']) {
+    textes.push(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
+  }
+  for (const t of textes) assert.doesNotMatch(t, /le[çc]ons? film[ée]es?/i);
+});
