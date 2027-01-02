@@ -114,7 +114,7 @@
   }
   function ouvrir(x) {
     cur = x;
-    nouvelleOuverture();
+    nouvelleOuverture(x);
     var src = x.a === 'P' ? ((window.innerWidth < window.innerHeight && x.v) || x.h || x.v) : '';
     $('mtFin').hidden = true;
     essaiSecours = false;
@@ -189,9 +189,9 @@
   // ─── Compteur de visionnage : une vue après 3 s de lecture réelle (avancer la barre ne compte pas) ───
   // Même vidéo, même navigateur : pas de nouvelle vue avant 6 heures (le serveur filtre aussi). Le repère de
   // 6 h est posé à l'envoi (page quittée avant la réponse : pas de seconde vue) et retiré si le serveur refuse
-  // ou ne répond pas ; le nombre affiché n'augmente que si le serveur a compté la vue (réponse 204).
+  // ou ne répond pas ; le nombre affiché n'augmente que si le serveur a compté la vue (réponse 201 ou 204).
   var compteePourCetteOuverture = false, joue = 0, dernierT = null;
-  function nouvelleOuverture() { compteePourCetteOuverture = false; joue = 0; dernierT = null; }
+  function nouvelleOuverture(x) { compteePourCetteOuverture = false; joue = 0; dernierT = null; nouvelleSeance(x); }
   var libelle = function (n) { return n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0') + '\u00a0vue' + (n > 1 ? 's' : ''); };
   function lire(cle) { try { return Number(localStorage.getItem(cle)) || 0; } catch (e) { return 0; } }
   function garder(cle, v) { try { localStorage.setItem(cle, String(v)); } catch (e) { /* navigation privée */ } }
@@ -216,15 +216,23 @@
     compteePourCetteOuverture = true;
     var x = cur, cle = 'mtVue:' + x.c;
     if (Date.now() - lire(cle) < 6 * 3600 * 1000) return;
-    garder(cle, Date.now());
+    var marque = Date.now();
+    garder(cle, marque);
     var comptee = function () {
       x.n = (x.n || 0) + 1;
       document.querySelectorAll('[data-vues="' + x.c + '"]').forEach(function (el) { el.lastChild.textContent = ' ' + libelle(x.n); });
     };
-    var corps = new URLSearchParams({ code: x.c, n: idNavigateur });
+    var s = seance;
+    var corps = new URLSearchParams({ code: x.c, n: idNavigateur, f: x.v && vid.currentSrc === x.v ? 'V' : 'H', s: s && s.x === x ? s.source : 'site' });
+    if (ipadBureau) corps.set('a', 'tablette');
     if (window.fetch) {
+      // 201 { id } : vue comptée et détaillée (statistiques) ; 204 : comptée sans détail ; 202 : non comptée
       fetch('/mediatheque/vue', { method: 'POST', body: corps, keepalive: true, credentials: 'same-origin' })
-        .then(function (r) { if (r.status === 204) comptee(); else oublier(cle); })
+        .then(function (r) {
+          if (r.status !== 201 && r.status !== 204) { oublier(cle); return; }
+          comptee();
+          if (r.status === 201 && r.json) return r.json().then(function (j) { relierSeance(s, x, j && j.id, marque); }, function () {});
+        })
         .catch(function () { oublier(cle); /* réseau : la vue sera renvoyée à la prochaine ouverture */ });
     } else if (navigator.sendBeacon && navigator.sendBeacon('/mediatheque/vue', corps)) {
       comptee(); // navigateur ancien : pas de réponse à lire
@@ -232,6 +240,73 @@
       oublier(cle);
     }
   });
+  // ─── Statistiques (demande de l'utilisateur, 2 janvier 2027) : temps réellement regardé de la vue comptée ───
+  // Une séance par ouverture du lecteur : secondes jouées (avances rapides exclues, passages revus compris) et
+  // secondes distinctes de la vidéo vues, envoyées toutes les 30 s, à la pause, à la fin, à la fermeture et quand
+  // la page est quittée. Vidéo rouverte pendant la même vue (moins de 6 h) : la même ligne continue de croître
+  // (repère « mtSeance:<code> », lié au repère « mtVue:<code> » de la vue).
+  var seance = null, seances = 0, MAX_SECONDES = 4 * 3600;
+  var arriveeExterne = (function () { try { return !document.referrer || new URL(document.referrer).origin !== location.origin; } catch (e) { return true; } })();
+  // iPad récent : se présente comme un Mac, mais tactile
+  var ipadBureau = (function () { try { return /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1; } catch (e) { return false; } })();
+  function lireSeance(x) {
+    try {
+      var o = JSON.parse(localStorage.getItem('mtSeance:' + x.c) || 'null');
+      // Même vue seulement : repère de la vue inchangé et de moins de 6 h
+      return o && /^[a-z0-9]{10,40}$/.test(o.id) && o.m === lire('mtVue:' + x.c) && Date.now() - o.m < 6 * 3600 * 1000 ? o : null;
+    } catch (e) { return null; }
+  }
+  function garderSeance(s) {
+    var c = '';
+    for (var i = 0; i < s.vu.length; i++) c += s.vu[i] ? '1' : '0';
+    garder('mtSeance:' + s.x.c, JSON.stringify({ id: s.id, m: s.m, s: Math.round(s.base + s.regarde), c: c }));
+  }
+  function nouvelleSeance(x) {
+    envoyerDuree(seance);
+    seances++;
+    // Arrivée par un lien partagé : la vidéo de l'adresse, ouverte d'elle-même, par un visiteur venu d'ailleurs
+    var s = seance = { x: x, id: null, m: 0, base: 0, regarde: 0, envoye: 0, vu: [], couvert: 0, couvertEnvoye: 0, dernier: null,
+      source: seances === 1 && x && x.c === CFG.video && arriveeExterne ? 'lien' : 'site' };
+    var o = x && x.a === 'P' ? lireSeance(x) : null;
+    if (o) {
+      s.id = o.id; s.m = o.m; s.base = s.envoye = Math.max(0, Number(o.s) || 0);
+      String(o.c || '').slice(0, MAX_SECONDES).split('').forEach(function (b, i) { if (b === '1') { s.vu[i] = 1; s.couvert++; } });
+      s.couvertEnvoye = s.couvert;
+    }
+  }
+  function relierSeance(s, x, id, marque) {
+    if (!s || s.x !== x || !id) return;
+    s.id = String(id); s.m = marque;
+    garderSeance(s);
+    if (s !== seance || vid.paused) envoyerDuree(s); // lecteur déjà fermé ou en pause à l'arrivée de la réponse
+  }
+  function envoyerDuree(s) {
+    if (!s || !s.id) return;
+    var total = s.base + s.regarde;
+    if (total - s.envoye < 1 && s.couvert <= s.couvertEnvoye) return;
+    s.envoye = total; s.couvertEnvoye = s.couvert;
+    garderSeance(s);
+    var corps = new URLSearchParams({ id: s.id, s: String(Math.round(total)), p: String(s.couvert) });
+    if (!(navigator.sendBeacon && navigator.sendBeacon('/mediatheque/vue/duree', corps)) && window.fetch) {
+      fetch('/mediatheque/vue/duree', { method: 'POST', body: corps, keepalive: true, credentials: 'same-origin' }).catch(function () {});
+    }
+  }
+  vid.addEventListener('timeupdate', function () {
+    var s = seance;
+    if (!s || s.x !== cur || cur.a !== 'P' || vid.paused || vid.seeking) return;
+    var t = vid.currentTime;
+    if (s.dernier !== null && t - s.dernier > 0 && t - s.dernier < 2) {
+      s.regarde += t - s.dernier;
+      for (var i = Math.floor(s.dernier); i < Math.min(Math.ceil(t), MAX_SECONDES); i++) if (!s.vu[i]) { s.vu[i] = 1; s.couvert++; }
+    }
+    s.dernier = t;
+    if (s.base + s.regarde - s.envoye >= 30) envoyerDuree(s);
+  });
+  ['seeking', 'play', 'waiting'].forEach(function (type) { vid.addEventListener(type, function () { if (seance) seance.dernier = null; }); });
+  vid.addEventListener('pause', function () { if (seance) seance.dernier = null; envoyerDuree(seance); });
+  vid.addEventListener('ended', function () { envoyerDuree(seance); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') envoyerDuree(seance); });
+  window.addEventListener('pagehide', function () { envoyerDuree(seance); });
   // Pas de menu « Enregistrer la vidéo sous… »
   vid.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   // Protection des contenus (demande de l'utilisateur, 2 janvier 2027) : ni menu « Enregistrer l'image »,

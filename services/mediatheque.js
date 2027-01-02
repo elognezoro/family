@@ -305,12 +305,14 @@ const dernieresVues = new Map(); // « ip|navigateur|code » → instant de la d
 const vuesParAdresse = new Map(); // « ip|code » → instants des vues comptées dans la fenêtre
 let derniersCompteurs = null; // derniers compteurs lus : repli si la base ne répond pas
 
-async function vues(prisma) {
+// strict : l'erreur remonte (page d'administration : dire que les compteurs manquent plutôt qu'afficher 0)
+async function vues(prisma, { strict = false } = {}) {
   try {
     const lignes = await prisma.siteStat.findMany({ where: { id: { startsWith: CLE_VUES } }, select: { id: true, visits: true } });
     derniersCompteurs = Object.fromEntries(lignes.map((l) => [l.id.slice(CLE_VUES.length), l.visits]));
     return derniersCompteurs;
   } catch (e) {
+    if (strict) throw e;
     console.warn('[mediatheque] compteurs indisponibles :', e.message);
     return derniersCompteurs || {}; // plutôt les derniers nombres connus que « 0 vue » partout
   }
@@ -349,6 +351,156 @@ async function compterVue(prisma, { code, ip, navigateur, maintenant = new Date(
   return true;
 }
 
+// ─── Statistiques des vues (demande de l'utilisateur, 2 janvier 2027) ───
+// Table VueVideo : une ligne par vue comptée ; ni adresse IP ni nom (choix de l'utilisateur : genre tiré
+// du seul profil des comptes connectés, statistiques réservées aux administrateurs).
+const enSecondes = (duree) => { const m = /^(\d+):([0-5]\d)$/.exec(String(duree || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; };
+// indice : « tablette » envoyé par la page pour un iPad, qui se présente comme un Mac (écran tactile)
+function appareilDe(ua, indice) {
+  const u = String(ua || '');
+  if (indice === 'tablette' && /Macintosh/.test(u)) return 'tablette';
+  if (/iPad|Tablet|PlayBook|Silk|Kindle/i.test(u) || (/Android/i.test(u) && !/Mobile/i.test(u))) return 'tablette';
+  if (/Mobi|iPhone|iPod|Android|Windows Phone|Opera Mini|IEMobile/i.test(u)) return 'telephone';
+  return 'ordinateur';
+}
+const paysDe = (p) => (/^[A-Za-z]{2}$/.test(String(p || '')) && !/^XX$/i.test(p) ? String(p).toUpperCase() : null);
+
+// Enregistre le détail d'une vue déjà comptée ; renvoie son identifiant (pour la durée regardée), ou null
+async function enregistrerVue(prisma, { code, format, source, pays, ua, indice, utilisateur, maintenant = new Date() }) {
+  const fiche = data.VIDEOS.find((x) => x.code === code);
+  if (!fiche) return null;
+  let genre = null, role = null;
+  if (utilisateur && utilisateur.id) {
+    try {
+      const u = await prisma.user.findUnique({ where: { id: utilisateur.id }, select: { gender: true, role: true } });
+      if (u) { genre = ['Femme', 'Homme'].includes(u.gender) ? u.gender : null; role = u.role || null; }
+    } catch (e) { /* non bloquant : vue enregistrée sans genre */ }
+  }
+  try {
+    const l = await prisma.vueVideo.create({
+      data: {
+        code, creeLe: maintenant, duree: enSecondes(fiche.duree), pays: paysDe(pays), appareil: appareilDe(ua, indice),
+        format: ['H', 'V'].includes(format) ? format : null, source: ['lien', 'site'].includes(source) ? source : null, genre, role,
+      },
+      select: { id: true },
+    });
+    return l.id;
+  } catch (e) {
+    console.warn('[mediatheque] vue détaillée non enregistrée :', e.message); // table absente : la vue reste comptée
+    return null;
+  }
+}
+
+// Temps regardé d'une vue (envoyé par la page pendant et après la lecture, y compris quand la même vidéo est
+// rouverte dans les 6 h) : secondes jouées (passages revus compris), bornées à trois fois la durée de la vidéo
+// et à 4 h ; couvert : secondes distinctes de la vidéo vues, bornées à sa durée. Les deux ne font que croître ;
+// accepté pendant 24 h.
+const DUREE_MAX_VUE = 4 * 3600;
+async function noterDuree(prisma, { id, secondes, couvert, maintenant = new Date() }) {
+  const s = Math.floor(Number(secondes)), c = Math.max(0, Math.floor(Number(couvert) || 0));
+  if (!/^[a-z0-9]{10,40}$/i.test(String(id || '')) || !(s > 0)) return false;
+  try {
+    for (let essai = 0; essai < 3; essai++) {
+      const l = await prisma.vueVideo.findUnique({ where: { id }, select: { duree: true, creeLe: true, secondes: true, couvert: true } });
+      if (!l || maintenant.getTime() - new Date(l.creeLe).getTime() > 24 * 3600 * 1000) return false;
+      const sec = Math.max(l.secondes || 0, Math.min(s, DUREE_MAX_VUE, Math.max(60, (l.duree || 0) * 3)));
+      const cou = Math.max(l.couvert || 0, Math.min(c, l.duree > 0 ? l.duree : 60, sec));
+      if (sec === (l.secondes || 0) && cou === (l.couvert || 0)) return false;
+      // Mise à jour seulement si la ligne n'a pas changé entre-temps (deux envois simultanés) ; sinon on relit
+      const r = await prisma.vueVideo.updateMany({ where: { id, secondes: l.secondes || 0, couvert: l.couvert || 0 }, data: { secondes: sec, couvert: cou } });
+      if (r.count > 0) return true;
+    }
+    return false;
+  } catch (e) {
+    console.warn('[mediatheque] durée non notée :', e.message);
+    return false;
+  }
+}
+
+// Tableaux de la page d'administration, d'après les vues détaillées de la période et les compteurs
+const LIBELLES_STATS = {
+  appareil: { telephone: 'Téléphone', tablette: 'Tablette', ordinateur: 'Ordinateur' },
+  format: { H: 'Horizontale', V: 'Verticale' },
+  source: { lien: 'Lien partagé (arrivée de l’extérieur)', site: 'Depuis le site' },
+  role: { parent: 'Parent', coach: 'Coach', commercial: 'Commercial', admin: 'Administrateur' },
+};
+const drapeau = (c) => (/^[A-Z]{2}$/.test(c || '') ? String.fromCodePoint(...[...c].map((x) => 0x1f1a5 + x.charCodeAt(0))) : '');
+function nomPays(c) {
+  if (!c) return 'Inconnu';
+  try { const n = require('../data/countries').countryName(c.toLowerCase()); if (n && n.toUpperCase() !== c) return n; } catch (e) { /* liste absente */ }
+  try { return new Intl.DisplayNames(['fr'], { type: 'region' }).of(c) || c; } catch (e) { return c; }
+}
+// Part de la vidéo vue : secondes distinctes (revoir un passage ne la fait pas monter)
+const tauxDe = (l) => (l.duree > 0 ? Math.min(1, (l.couvert || 0) / l.duree) : null);
+function resume(lignes) {
+  const taux = lignes.map(tauxDe).filter((t) => t !== null);
+  const secondes = lignes.reduce((a, l) => a + (l.secondes || 0), 0);
+  return {
+    vues: lignes.length, secondes,
+    moyenne: lignes.length ? secondes / lignes.length : 0,
+    taux: taux.length ? taux.reduce((a, t) => a + t, 0) / taux.length : null,
+    completes: taux.filter((t) => t >= 0.9).length,
+  };
+}
+function repartition(lignes, cle, libelle) {
+  const groupes = new Map();
+  for (const l of lignes) { const k = cle(l) || ''; if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(l); }
+  return [...groupes.entries()].map(([k, ls]) => ({ cle: k, libelle: libelle(k), ...resume(ls), part: ls.length / (lignes.length || 1) }))
+    .sort((a, b) => b.vues - a.vues || (a.cle === '') - (b.cle === '') || String(a.libelle).localeCompare(String(b.libelle), 'fr')); // à égalité, « inconnu » en dernier
+}
+const jourUTC = (t) => new Date(t).toISOString().slice(0, 10);
+const minuitUTC = (t) => { const x = new Date(t); x.setUTCHours(0, 0, 0, 0); return x; };
+// Début d'une période de N jours : minuit (UTC = heure d'Abidjan) du premier des N jours du calendrier, aujourd'hui
+// compris ; ainsi les totaux et le graphique « Vues par jour » portent exactement sur les mêmes vues
+const debutPeriode = (maintenant, jours) => new Date(minuitUTC(maintenant).getTime() - (jours - 1) * 864e5);
+function statistiques(lignes, { compteurs = {}, maintenant = new Date(), jours = null } = {}) {
+  const rubriqueDe = (code) => data.RUBRIQUES.find((r) => code.startsWith(r.prefixe + '-'));
+  const codes = new Set([
+    ...data.VIDEOS.filter((v) => !v.masque && parue(v, maintenant)).map((v) => v.code),
+    ...Object.keys(compteurs), ...lignes.map((l) => l.code),
+  ]);
+  const parCode = new Map();
+  lignes.forEach((l) => { if (!parCode.has(l.code)) parCode.set(l.code, []); parCode.get(l.code).push(l); });
+  const parVideo = [...codes].map((code) => {
+    const v = data.VIDEOS.find((x) => x.code === code) || {};
+    const r = rubriqueDe(code);
+    return { code, titre: v.titre || code, rubrique: r ? r.titre : '', discipline: v.discipline || '', cours: v.cours || '', compteur: compteurs[code] || 0, ...resume(parCode.get(code) || []) };
+  }).sort((a, b) => b.vues - a.vues || b.compteur - a.compteur || a.code.localeCompare(b.code));
+  // Vues par jour (UTC = heure d'Abidjan), jours du calendrier : la période choisie, ou depuis le jour de la
+  // première vue détaillée (les 366 derniers jours au plus). Boucle plutôt que Math.min(...) : des centaines de
+  // milliers de lignes dépasseraient la pile.
+  let premiere = null;
+  for (const l of lignes) { const t = new Date(l.creeLe).getTime(); if (premiere === null || t < premiere) premiere = t; }
+  const aujourdhui = minuitUTC(maintenant).getTime();
+  const nbJours = jours || (premiere !== null ? Math.min(366, Math.round((aujourdhui - minuitUTC(premiere).getTime()) / 864e5) + 1) : 0);
+  const parJour = [];
+  for (let i = nbJours - 1; i >= 0; i--) parJour.push({ jour: jourUTC(aujourdhui - i * 864e5), vues: 0, secondes: 0 });
+  const indexJour = new Map(parJour.map((j, i) => [j.jour, i]));
+  lignes.forEach((l) => { const i = indexJour.get(jourUTC(l.creeLe)); if (i !== undefined) { parJour[i].vues++; parJour[i].secondes += l.secondes || 0; } });
+  const L = LIBELLES_STATS;
+  return {
+    total: { compteur: Object.values(compteurs).reduce((a, n) => a + n, 0), videos: parCode.size, premiere: premiere ? new Date(premiere) : null, ...resume(lignes) },
+    parVideo,
+    parPays: repartition(lignes, (l) => l.pays, (k) => (k ? drapeau(k) + ' ' + nomPays(k) : 'Inconnu')),
+    parAppareil: repartition(lignes, (l) => l.appareil, (k) => L.appareil[k] || 'Inconnu'),
+    parGenre: repartition(lignes, (l) => l.genre, (k) => k || 'Non renseigné (visiteur non connecté ou profil sans genre)'),
+    parRole: repartition(lignes, (l) => l.role, (k) => (k ? L.role[k] || k : 'Visiteur non connecté')),
+    parSource: repartition(lignes, (l) => l.source, (k) => L.source[k] || 'Inconnue'),
+    parFormat: repartition(lignes, (l) => l.format, (k) => L.format[k] || 'Inconnu'),
+    parRubrique: repartition(lignes, (l) => (rubriqueDe(l.code) || {}).titre, (k) => k || 'Autre'),
+    parDiscipline: repartition(lignes, (l) => (data.VIDEOS.find((x) => x.code === l.code) || {}).discipline, (k) => k || 'Autre'),
+    parJour,
+  };
+}
+// « 2 h 05 min », « 4 min 07 s », « 45 s »
+function dureeLisible(s) {
+  s = Math.round(s || 0);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  if (h) return h + '\u00a0h\u00a0' + String(m).padStart(2, '0') + '\u00a0min';
+  if (m) return m + '\u00a0min\u00a0' + String(r).padStart(2, '0') + '\u00a0s';
+  return r + '\u00a0s';
+}
+
 // Aperçu de la médiathèque pour la page d'accueil (demande de l'utilisateur, 1er janvier 2027) :
 // vidéos publiques parues, d'après le catalogue seul (l'accueil n'attend jamais le stockage).
 const APERCU_ACCUEIL = ['PUB-LEC-04', 'TUT-TP-02', 'CAP-04', 'CAP-09', 'TUT-TP-01', 'CAP-05'];
@@ -369,8 +521,10 @@ function apercuAccueil(maintenant = new Date(), nombre = 3, compteurs = {}) {
 const libelleVues = (n) => `${(n || 0).toLocaleString('fr-FR').replace(/\s/g, '\u00a0')}\u00a0vue${(n || 0) > 1 ? 's' : ''}`;
 
 module.exports = {
+  debutPeriode,
   visibles, rubriques, aLaUne, disciplines, fcfa, medias, lireListe, viderCache, PREFIXE_BLOB,
   vues, compterVue, libelleVues, CLE_VUES, apercuAccueil,
+  enregistrerVue, noterDuree, statistiques, dureeLisible, appareilDe, enSecondes,
   slug, adresseVideo, adresseRubrique, codeDeReference, cible, avantLecture, partage, vignetteEnJpeg, vignette,
   vignetteJpeg, versionVignette, apercuCatalogue,
 };

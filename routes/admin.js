@@ -1192,6 +1192,46 @@ router.post('/ressources/upload-direct', requirePerm('loterie'), express.json({ 
   }
 });
 
+// ─── Médiathèque : statistiques des vues (demande de l'utilisateur, 2 janvier 2027) ───
+// Réservées aux administrateurs (permission des contenus, comme la banque de ressources). Les compteurs
+// (SiteStat « video:* ») couvrent toutes les vues ; le détail (VueVideo) commence à la mise en ligne.
+const PERIODES_MEDIATHEQUE = { 7: 7, 30: 30, 90: 90, tout: null };
+const MAX_VUES_DETAILLEES = 200000;
+router.get('/mediatheque', requirePerm('loterie'), async (req, res) => {
+  const mt = require('../services/mediatheque');
+  const periode = Object.prototype.hasOwnProperty.call(PERIODES_MEDIATHEQUE, req.query.periode) ? String(req.query.periode) : '30';
+  const jours = PERIODES_MEDIATHEQUE[periode];
+  const maintenant = new Date();
+  let compteurs = {}, compteursIndisponibles = false;
+  try { compteurs = await mt.vues(prisma, { strict: true }); } catch (e) {
+    compteursIndisponibles = true;
+    console.warn('[admin/mediatheque] compteurs indisponibles :', e.message);
+  }
+  // indisponible : '' | 'table' (migration n° 22 pas encore faite) | 'base' (base injoignable, délai…)
+  let lignes = [], indisponible = '';
+  try {
+    // Les 200 000 vues les plus récentes de la période au plus (mémoire d'une fonction serverless)
+    lignes = (await prisma.vueVideo.findMany({
+      where: jours ? { creeLe: { gte: mt.debutPeriode(maintenant, jours) } } : {},
+      select: { code: true, creeLe: true, secondes: true, couvert: true, duree: true, pays: true, appareil: true, format: true, source: true, genre: true, role: true },
+      orderBy: { creeLe: 'desc' },
+      take: MAX_VUES_DETAILLEES,
+    })).reverse();
+  } catch (e) {
+    indisponible = e.code === 'P2021' || /does not exist|n'existe pas/i.test(e.message || '') ? 'table' : 'base';
+    console.warn('[admin/mediatheque] vues détaillées indisponibles :', e.message);
+  }
+  res.set('Cache-Control', 'private, no-store');
+  res.render('admin/mediatheque', {
+    title: 'Médiathèque : statistiques — Admin EduWeb',
+    bodyClass: 'page-admin',
+    stats: mt.statistiques(lignes, { compteurs, maintenant, jours }),
+    periode, jours, indisponible, compteursIndisponibles, tronque: lignes.length >= MAX_VUES_DETAILLEES, maxVues: MAX_VUES_DETAILLEES,
+    dureeLisible: mt.dureeLisible,
+    dateAdmin,
+  });
+});
+
 router.get('/ressources', requirePerm('loterie'), async (req, res) => {
   let ressources = [];
   let banqueVisites = 0;
