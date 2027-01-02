@@ -5,7 +5,7 @@
 // Les fichiers vidéo sont dans Vercel Blob, sous eduweb/mediatheque/<CODE>_<H|V>-<suffixe aléatoire>.mp4
 // (scripts/mediatheque-envoyer.js). Leurs adresses ne sont écrites nulle part dans le dépôt (public) :
 // le serveur les retrouve par la liste du stockage, qui exige le jeton, et ne les donne qu'une fois
-// la vidéo parue. Une vidéo programmée (parcours de leçon) reste ainsi introuvable avant sa date.
+// la vidéo parue. Une vidéo programmée (publieLe) reste ainsi introuvable avant sa date.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -112,10 +112,26 @@ function visibles(maintenant, lesMedias) {
   }).filter((v) => v.acces !== 'P' || v.h || v.v);
 }
 
-// Rubriques non vides, dans l'ordre, avec leurs vidéos
+// Vidéos d'une rubrique à classer : [{ titre: 'Littéraire', niveaux: [{ niveau: '6e', videos }] }], dans l'ordre
+// de data/mediatheque.js (FAMILLES, NIVEAUX), groupes vides retirés ; « Autres » pour ce qui n'y entre pas
+function classer(videos) {
+  const familles = data.FAMILLES.map((f) => ({
+    titre: f.titre,
+    niveaux: data.NIVEAUX.map((n) => ({ niveau: n, videos: videos.filter((v) => f.disciplines.includes(v.discipline) && v.niveau === n) }))
+      .filter((g) => g.videos.length),
+  })).filter((f) => f.niveaux.length);
+  const classees = new Set(familles.flatMap((f) => f.niveaux.flatMap((g) => g.videos)));
+  const autres = videos.filter((v) => !classees.has(v));
+  if (autres.length) familles.push({ titre: 'Autres', niveaux: [{ niveau: '', videos: autres }] });
+  return familles;
+}
+
+// Rubriques non vides, dans l'ordre, avec leurs vidéos (et leur classement si la rubrique le demande)
 function rubriques(liste) {
-  return data.RUBRIQUES.map((r) => ({ ...r, adresse: adresseRubrique(r), videos: liste.filter((v) => v.code.startsWith(r.prefixe + '-')) }))
-    .filter((r) => r.videos.length);
+  return data.RUBRIQUES.map((r) => {
+    const videos = liste.filter((v) => v.code.startsWith(r.prefixe + '-'));
+    return { ...r, adresse: adresseRubrique(r), videos, groupes: r.classer ? classer(videos) : null };
+  }).filter((r) => r.videos.length);
 }
 
 // Ce que demande l'adresse : { video } ou { rubrique } à ouvrir, { rediriger, statut }, ou null (404).

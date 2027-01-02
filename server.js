@@ -31,6 +31,9 @@ app.set('layout', 'layouts/main');
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
+// ─── Protection des contenus : droits réservés sur chaque réponse, fichiers statiques compris ───
+app.use(require('./routes/protection-contenus'));
+
 // ─── Statique ───
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));

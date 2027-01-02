@@ -42,6 +42,8 @@
         carte.hidden = !ok;
         if (ok) { vus++; n++; }
       });
+      // Catégories et niveaux (« Visite une leçon complète ») : cachés s'ils n'ont plus de carte affichée
+      sec.querySelectorAll('[data-bloc]').forEach(function (b) { b.hidden = !b.querySelector('.mt-carte:not([hidden])'); });
       sec.hidden = !vus;
     });
     $('mtNb').textContent = n ? n + (n > 1 ? ' vidéos' : ' vidéo') : 'Aucune vidéo ne correspond. Essaie un autre mot ou choisis « Tout ».';
@@ -196,6 +198,11 @@
   });
   // Pas de menu « Enregistrer la vidéo sous… »
   vid.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  // Protection des contenus (demande de l'utilisateur, 2 janvier 2027) : ni menu « Enregistrer l'image »,
+  // ni glisser-déposer des vignettes et des vidéos
+  ['contextmenu', 'dragstart'].forEach(function (type) {
+    document.querySelector('.mediatheque').addEventListener(type, function (e) { if (e.target.closest('img, video')) e.preventDefault(); });
+  });
   vid.addEventListener('ended', function () {
     if (!cur || !cur.co) return;
     if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen();

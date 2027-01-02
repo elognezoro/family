@@ -1968,6 +1968,9 @@ body { animation: pageFade 0.4s ease; }
 .mediatheque { padding-bottom: 12px; }
 /* Place du bouton fixe « Crée ton compte et abonne-toi » : sous le pied de page du site, pas sur lui */
 .page-mediatheque .site-footer__bottom { padding-bottom: 88px; }
+.site-footer__droits { margin: 4px 0 0; font-size: .8rem; }
+/* Protection des contenus : images et vidéos ni glissées ni sélectionnées */
+.mediatheque img, .mediatheque video { -webkit-user-drag: none; user-select: none; -webkit-touch-callout: none; }
 .mediatheque .mt-cta { white-space: normal; text-align: center; line-height: 1.25; }
 .mt-eyebrow { display: inline-block; font-weight: 700; color: var(--primary-dark); letter-spacing: .04em; text-transform: uppercase; font-size: .82rem; margin-bottom: 8px; }
 .mt-une { display: grid; grid-template-columns: 1.05fr 1fr; gap: 34px; align-items: center; padding-top: 34px; padding-bottom: 28px; }
@@ -1986,13 +1989,17 @@ body { animation: pageFade 0.4s ease; }
 .mt-onglets button { border: 1.5px solid #b9cfc0; background: #fff; border-radius: 99px; padding: 9px 16px; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; min-height: 44px; }
 .mt-onglets button[aria-pressed="true"] { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
 .mt-nb { color: #56655a; margin: 8px 0 14px; min-height: 1.5em; }
-.mt-rubrique[hidden], .mt-carte[hidden] { display: none; }
+.mt-rubrique[hidden], .mt-carte[hidden], .mt-rubrique [data-bloc][hidden] { display: none; }
 .mt-rub { margin: 26px 0 12px; font-size: 1.55rem; }
 /* Adresses de partage : titre de rubrique en lien, boutons « Partager » */
 .mt-rubtete { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 26px 0 12px; }
 .mt-rubtete .mt-rub { margin: 0; }
-.mt-rub a, .mt-carte__co h3 a { color: inherit; text-decoration: none; }
-.mt-rub a:hover, .mt-carte__co h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.mt-rub a, .mt-carte__t a { color: inherit; text-decoration: none; }
+.mt-rub a:hover, .mt-carte__t a:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* « Visite une leçon complète » : grandes catégories, puis niveaux */
+.mt-famille + .mt-famille { margin-top: 30px; }
+.mt-famille__t { font-size: 1.25rem; margin: 8px 0 4px; padding-left: 10px; border-left: 4px solid var(--primary); }
+.mt-niveau__t { font-size: .95rem; margin: 14px 0 8px; color: var(--primary-dark); text-transform: none; letter-spacing: .02em; }
 .mt-partager { display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid #b9cfc0; background: #fff; border-radius: 99px; padding: 7px 14px; font: inherit; font-size: .92rem; font-weight: 600; color: var(--primary-dark); cursor: pointer; min-height: 40px; text-decoration: none; }
 .mt-partager:hover { border-color: var(--primary-dark); background: var(--primary-light); }
 .mt-partager--wa { color: #0b6b3a; }
@@ -2012,7 +2019,7 @@ body { animation: pageFade 0.4s ease; }
 .mt-cad { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 700; text-align: center; padding: 14px; }
 .mt-carte__co { padding: 14px 15px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .mt-carte__co small { color: var(--primary-dark); font-weight: 700; }
-.mt-carte__co h3 { font-size: 1.16rem; }
+.mt-carte__t { font-size: 1.16rem; }
 .mt-carte__co p { margin: 0; color: #56655a; font-size: .95rem; flex: 1; }
 .mt-carte__co .btn { font-size: .93rem; padding: 10px 12px; margin-top: 6px; }
 .mt-res { font-size: .9rem; color: #6b4e00; background: #fff4d1; border-radius: 8px; padding: 6px 10px; }
@@ -2045,6 +2052,17 @@ body { animation: pageFade 0.4s ease; }
 .mt-tot b { font: 700 1.55rem var(--font-title); }
 .mt-choix .btn { width: 100%; }
 .mt-choix small { display: block; color: #56655a; margin-top: 9px; }
+/* Pourquoi s'abonner : élèves, enseignants, encadreurs pédagogiques */
+.mt-publics { margin: 44px 0 0; scroll-margin-top: 90px; }
+.mt-publics h2 { font-size: 1.9rem; }
+.mt-publics__intro { margin: 6px 0 16px; color: #56655a; max-width: 46em; }
+.mt-publics__g { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
+.mt-public { background: var(--card); border: 1px solid var(--border); border-top: 5px solid var(--primary); border-radius: 18px; padding: 20px 20px 18px; display: flex; flex-direction: column; }
+.mt-public h3 { font-size: 1.3rem; }
+.mt-public__qui { margin: 4px 0 0; font-weight: 700; color: var(--primary-dark); font-size: .95rem; }
+.mt-public ul { margin: 12px 0 0; padding-left: 20px; }
+.mt-public li { margin: 6px 0; }
+.mt-public__prix { margin: auto 0 0; padding-top: 14px; font-size: .95rem; }
 .mt-parents { display: flex; gap: 20px; align-items: center; justify-content: space-between; background: #fff4d1; border-radius: 20px; padding: 22px 26px; margin-top: 24px; }
 .mt-parents h2 { font-size: 1.45rem; }
 .mt-parents p { margin: 6px 0 0; max-width: 44em; }
@@ -2076,6 +2094,7 @@ body { animation: pageFade 0.4s ease; }
   .mt-filtres { grid-template-columns: 1fr 1fr; }
   .mt-filtres label:first-child { grid-column: 1 / -1; }
   .mt-off2 { grid-template-columns: 1fr; }
+  .mt-publics__g { grid-template-columns: 1fr; }
   .mt-etapes { grid-template-columns: 1fr; padding: 24px 18px; }
   .mt-parents { flex-direction: column; align-items: flex-start; }
   .mt-fin { position: static; padding: 62px 18px 26px; }
