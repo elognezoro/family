@@ -74,6 +74,7 @@
       <% } %>
     </div>
   <% }; %>
+  <% if (!indisponible) { %>
   <div class="mt-stats__grille">
     <% tableau('Pays', stats.parPays); %>
     <% tableau('Genre (comptes connectés)', stats.parGenre); %>
@@ -84,6 +85,7 @@
     <% tableau('Rubrique', stats.parRubrique); %>
     <% tableau('Discipline', stats.parDiscipline); %>
   </div>
+  <% } %>
 
   <div class="panel" style="overflow-x:auto;">
     <h2>Par vidéo</h2>
@@ -94,8 +96,8 @@
           <tr>
             <td><strong><%= v.titre %></strong><br><span class="muted"><%= v.code %><% if (v.cours) { %> · <%= v.cours %><% } %></span></td>
             <td><%= v.rubrique || '—' %></td>
-            <td><%= nb(v.compteur) %></td>
-            <td><%= nb(v.vues) %></td>
+            <td><%= compteursIndisponibles ? '—' : nb(v.compteur) %></td>
+            <td><%= d(nb(v.vues)) %></td>
             <td style="white-space:nowrap;"><%= v.vues ? dureeLisible(v.secondes) : '—' %></td>
             <td style="white-space:nowrap;"><%= v.vues ? dureeLisible(v.moyenne) : '—' %></td>
             <td><%= pc(v.taux) %></td>

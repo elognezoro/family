@@ -18,7 +18,7 @@ stub('../data/prisma-store', {
     findMany: async () => { lecturesBase++; return [{ id: 'video:CAP-01', visits: 7 }]; },
     upsert: async ({ where }) => { vuesComptees.push(where.id); return {}; },
   },
-  user: { findUnique: async ({ where }) => (where.id === 'compte-femme' ? { gender: 'Femme', role: 'parent' } : null) },
+  user: { findUnique: async ({ where }) => { if (where.id === 'compte-panne') throw new Error('P2024 délai du pool'); return where.id === 'compte-femme' ? { gender: 'Femme', role: 'parent' } : null; } },
   vueVideo: {
     create: async ({ data: d }) => { if (tableVuesAbsente) throw new Error('table absente'); vuesCreees.push(d); return { id: 'ckvue00000000000' + vuesCreees.length }; },
     findUnique: async () => ({ duree: 52, creeLe: new Date(), secondes: 0, couvert: 0 }),
@@ -305,6 +305,10 @@ test('POST /mediatheque/vue : 204, vue détaillée sous l’identifiant choisi p
   assert.equal('id' in vuesCreees[1], false, 'identifiant mal formé (ou page plus ancienne) : identifiant donné par la base');
   assert.equal((await poster('/mediatheque/vue', { code: 'CAP-02', n: 'eleve0102' }, { 'x-essai-compte': 'compte-femme' })).status, 202, 'même navigateur, aussitôt après');
   assert.equal(vuesCreees.length, 2);
+  // Profil illisible après le compteur : vue comptée et enregistrée sans genre (jamais une erreur, sinon la page la recompterait)
+  assert.equal((await poster('/mediatheque/vue', { code: 'CAP-05', n: 'eleve0104' }, { 'x-essai-compte': 'compte-panne' })).status, 204);
+  assert.deepEqual([vuesCreees.at(-1).code, vuesCreees.at(-1).genre, vuesCreees.at(-1).role], ['CAP-05', null, null]);
+  vuesCreees.pop();
   tableVuesAbsente = true;
   assert.equal((await poster('/mediatheque/vue', { code: 'CAP-04', n: 'eleve0103' })).status, 204, 'table absente : vue comptée sans détail');
   tableVuesAbsente = false;

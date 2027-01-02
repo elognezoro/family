@@ -358,7 +358,7 @@ const enSecondes = (duree) => { const m = /^(\d+):([0-5]\d)$/.exec(String(duree 
 // indice : « tablette » envoyé par la page pour un iPad, qui se présente comme un Mac (écran tactile)
 function appareilDe(ua, indice) {
   const u = String(ua || '');
-  if (indice === 'tablette' && /Macintosh/.test(u)) return 'tablette';
+  if (indice === 'tablette' && /Macintosh|X11; Linux/.test(u)) return 'tablette';
   if (/iPad|Tablet|PlayBook|Silk|Kindle/i.test(u) || (/Android/i.test(u) && !/Mobile/i.test(u))) return 'tablette';
   if (/Mobi|iPhone|iPod|Android|Windows Phone|Opera Mini|IEMobile/i.test(u)) return 'telephone';
   return 'ordinateur';

@@ -224,8 +224,13 @@
     if (compteePourCetteOuverture || joue < Math.min(3, (vid.duration || 3) - 0.5)) return;
     compteePourCetteOuverture = true;
     var x = cur, cle = 'mtVue:' + x.c;
-    if (Date.now() - lire(cle) < 6 * 3600 * 1000) return;
+    if (Date.now() - lire(cle) < 6 * 3600 * 1000) {
+      if (seance && seance.x === x && !seance.id) reprendreVue(seance); // vue comptée entre-temps par un autre onglet
+      return;
+    }
+    // Repère de la vue : toujours différent de celui de la vue précédente (il sert aussi à reconnaître sa séance)
     var marque = Date.now();
+    try { var prec = JSON.parse(lireTexte('mtSeance:' + x.c) || 'null'); if (prec && prec.m >= marque) marque = prec.m + 1; } catch (e) { /* repère abîmé */ }
     garder(cle, marque);
     var comptee = function () {
       x.n = (x.n || 0) + 1;
@@ -241,11 +246,17 @@
     };
     var corps = new URLSearchParams({ code: x.c, n: idNavigateur, f: x.v && vid.currentSrc === x.v ? 'V' : 'H', s: s ? s.source : 'site' });
     if (s && s.id) corps.set('v', s.id);
-    if (ipadBureau) corps.set('a', 'tablette');
+    if (tabletteBureau) corps.set('a', 'tablette');
     if (window.fetch) {
       // 204 : vue comptée ; 202 : non comptée
       fetch('/mediatheque/vue', { method: 'POST', body: corps, keepalive: true, credentials: 'same-origin' })
-        .then(function (r) { if (r.status === 204) comptee(); else refusee(); })
+        .then(function (r) {
+          if (r.status !== 204) { refusee(); return; }
+          comptee();
+          // Ligne créée : le temps déjà envoyé a pu arriver avant elle ; renvoyé une fois
+          var t = seance && seance.m === marque ? seance : s;
+          if (t && t.id && t.m === marque && t.envoye > 0) { t.envoye = 0; t.couvertEnvoye = 0; envoyerDuree(t); }
+        })
         .catch(refusee); // réseau : la vue sera renvoyée à la prochaine ouverture
     } else if (navigator.sendBeacon && navigator.sendBeacon('/mediatheque/vue', corps)) {
       comptee(); // navigateur ancien : pas de réponse à lire
@@ -261,9 +272,10 @@
   // « mtSeance:<code> », lié au repère « mtVue:<code> » de la vue, mis à jour à chaque envoi).
   var seance = null, seances = 0, MAX_SECONDES = 4 * 3600, SIX_HEURES = 6 * 3600 * 1000;
   var arriveeExterne = (function () { try { return !document.referrer || new URL(document.referrer).origin !== location.origin; } catch (e) { return true; } })();
-  // iPad récent : se présente comme un Mac, mais tactile, avec un grand écran (iPhone en « site pour ordinateur » : non)
-  var ipadBureau = (function () {
-    try { var e = window.screen || {}; return /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 && Math.min(e.width || 0, e.height || 0) >= 600; } catch (e) { return false; }
+  // Tablette qui demande le site pour ordinateur (iPad récent : « Macintosh » ; grande tablette Android dans Chrome :
+  // « X11; Linux ») : tactile, avec un grand écran (iPhone en « site pour ordinateur » : non)
+  var tabletteBureau = (function () {
+    try { var e = window.screen || {}; return /Macintosh|X11; Linux/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 && Math.min(e.width || 0, e.height || 0) >= 600; } catch (e) { return false; }
   })();
   function nouvelId() {
     var a = '';
@@ -286,6 +298,9 @@
     if (o && o.id === s.id) { s.total = Math.max(s.total, Number(o.s) || 0); fusionner(s.vu, o.c); }
     s.total = Math.min(MAX_SECONDES, s.total + s.attente); s.attente = 0;
     s.couvert = compter(s.vu);
+    // Repère réécrit seulement si cette séance est celle de la vue en cours (un onglet resté sur une vue plus
+    // ancienne ou refusée n'écrase pas le repère de la nouvelle)
+    if (lire('mtVue:' + s.x.c) !== s.m || Date.now() - s.m >= SIX_HEURES) return;
     var c = '';
     for (var i = 0; i < s.vu.length; i++) c += s.vu[i] ? '1' : '0';
     garder('mtSeance:' + s.x.c, JSON.stringify({ id: s.id, m: s.m, s: Math.round(s.total * 100) / 100, c: c }));
@@ -306,6 +321,13 @@
   function nouvelleVue(s, marque) {
     s.id = nouvelId(); s.m = marque;
     s.total = 0; s.attente = s.iciSec; s.vu = s.ici.slice(); s.envoye = 0; s.couvertEnvoye = 0;
+    synchroniser(s);
+  }
+  // Séance sans vue (ouverte avant que la vue soit comptée dans un autre onglet) : elle rejoint cette vue
+  function reprendreVue(s) {
+    var o = lireSeance(s.x);
+    if (!o) return;
+    s.id = o.id; s.m = o.m; s.total = 0; s.envoye = 0; s.couvertEnvoye = 0;
     synchroniser(s);
   }
   function envoyerDuree(s) {

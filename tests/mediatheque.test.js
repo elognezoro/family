@@ -245,6 +245,8 @@ const APPAREILS = {
   ipad: { ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', touch: 5, ecran: { width: 820, height: 1180 } },
   mac: { ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', touch: 0, ecran: { width: 1440, height: 900 } },
   iphoneOrdi: { ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', touch: 5, ecran: { width: 390, height: 844 } },
+  tabAndroid: { ua: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', touch: 5, ecran: { width: 800, height: 1280 } },
+  linux: { ua: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', touch: 0, ecran: { width: 1920, height: 1080 } },
 };
 function lecteurSimule({ statut = 204, rejet = false, sansFetch = false, beacon = true, differe = false, sansStockage = false, stock = {}, stockPartage = null, referrer = '', video = '', appareil = 'android' } = {}) {
   const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -511,7 +513,8 @@ test('statistiques côté page : temps regardé, part vue, format, arrivée, mê
   assert.deepEqual([e.stock['mtVue:CAP-02'], e.stock['mtSeance:CAP-02']], [undefined, undefined]);
   // iPad (se présente comme un Mac, tactile, grand écran) : indice « tablette » ; Mac de bureau et iPhone en
   // « site pour ordinateur » : non
-  for (const [appareil, attendu] of [['ipad', 'code=CAP-02&f=H&s=site&a=tablette'], ['mac', 'code=CAP-02&f=H&s=site'], ['iphoneOrdi', 'code=CAP-02&f=H&s=site']]) {
+  for (const [appareil, attendu] of [['ipad', 'code=CAP-02&f=H&s=site&a=tablette'], ['mac', 'code=CAP-02&f=H&s=site'], ['iphoneOrdi', 'code=CAP-02&f=H&s=site'],
+    ['tabAndroid', 'code=CAP-02&f=H&s=site&a=tablette'], ['linux', 'code=CAP-02&f=H&s=site']]) {
     e = lecteurSimule({ appareil });
     e.ouvrir({ c: 'CAP-02', a: 'P', n: 0 }); await e.lire(0, 4);
     assert.deepEqual(e.vues(), [attendu], appareil);
@@ -531,6 +534,7 @@ test('statistiques côté page : temps regardé, part vue, format, arrivée, mê
   assert.deepEqual(e.durees(), [e.duree(0, 8, 8)]);
   await e.repondre();
   assert.equal(e.affiche('CAP-07'), ' 1 vue');
+  assert.deepEqual(e.durees(), [e.duree(0, 8, 8), e.duree(0, 8, 8)], 'renvoyée une fois la ligne créée (premier envoi arrivé avant elle)');
   // Même vidéo rouverte avant la réponse : la nouvelle ouverture continue la même vue
   e = lecteurSimule({ differe: true });
   e.ouvrir({ c: 'CAP-08', a: 'P', n: 0 });
@@ -539,7 +543,7 @@ test('statistiques côté page : temps regardé, part vue, format, arrivée, mê
   await e.lire(0, 40); e.pause();
   await e.repondre();
   assert.equal(e.vues().length, 1);
-  assert.deepEqual(e.durees(), [e.duree(0, 5, 5), e.duree(0, 35, 30), e.duree(0, 45, 40)]);
+  assert.deepEqual(e.durees(), [e.duree(0, 5, 5), e.duree(0, 35, 30), e.duree(0, 45, 40), e.duree(0, 45, 40)]);
   // Page rechargée avant la réponse : la page suivante continue la même vue
   e = lecteurSimule({ differe: true });
   e.ouvrir({ c: 'TUT-TP-01', a: 'P', n: 0 });
@@ -565,6 +569,31 @@ test('statistiques côté page : temps regardé, part vue, format, arrivée, mê
   assert.equal(B.vues().length, 0, 'pas de seconde vue');
   assert.deepEqual(A.durees(), [A.duree(0, 10, 10), A.duree(0, 40, 40)]);
   assert.deepEqual(B.durees(), ['id=' + A.idVue(0) + '&s=50&p=50'], '40 s de A + 10 s de B ; secondes 0 à 39 et 50 à 59');
+  // Onglet resté sur une vue plus ancienne : il n'écrase pas le repère de la vue en cours
+  const partage = {};
+  const vieil = lecteurSimule({ stockPartage: partage }), neuf = lecteurSimule({ stockPartage: partage });
+  vieil.ouvrir({ c: 'CAP-04', a: 'P', n: 0 }); await vieil.lire(0, 20); vieil.pause();
+  partage['mtVue:CAP-04'] = String(Date.now() - 7 * 3600 * 1000); // 7 h plus tard
+  neuf.ouvrir({ c: 'CAP-04', a: 'P', n: 0 }); await neuf.lire(0, 20); neuf.pause();
+  assert.equal(neuf.vues().length, 1, 'nouvelle vue dans l’autre onglet');
+  neuf.ouvrir({ c: 'CAP-05', a: 'P', n: 0 });
+  vieil.document.visibilityState = 'hidden'; vieil.emettre('visibilitychange', 'document'); vieil.emettre('pagehide', 'window');
+  assert.equal(JSON.parse(partage['mtSeance:CAP-04']).id, neuf.idVue(0), 'repère de la nouvelle vue intact');
+  neuf.ouvrir({ c: 'CAP-04', a: 'P', n: 0 }); await neuf.lire(20.25, 50); neuf.pause();
+  assert.equal(neuf.durees().at(-1), neuf.duree(0, 50, 50));
+  // Séance ouverte avant que la vue soit comptée dans un autre onglet : elle rejoint cette vue
+  const ensemble = {};
+  const T1 = lecteurSimule({ stockPartage: ensemble }), T2 = lecteurSimule({ stockPartage: ensemble });
+  T1.ouvrir({ c: 'CAP-06', a: 'P', n: 0 }); T2.ouvrir({ c: 'CAP-06', a: 'P', n: 0 });
+  await T1.lire(0, 10); T1.pause();
+  await T2.lire(0, 40); T2.pause();
+  assert.equal(T2.vues().length, 0);
+  assert.equal(T2.durees().at(-1), 'id=' + T1.idVue(0) + '&s=50&p=40', '10 s + 40 s ; secondes 0 à 39');
+  // Repère de séance de plus de 6 h : jamais repris (même fermé avant les 3 s)
+  const sept = Date.now() - 7 * 3600 * 1000;
+  e = lecteurSimule({ stock: { 'mtVue:CAP-07': String(sept), 'mtSeance:CAP-07': JSON.stringify({ id: 'vancienne0000000000000003', m: sept, s: 100, c: '1' }) } });
+  e.ouvrir({ c: 'CAP-07', a: 'P', n: 0 }); await e.lire(0, 2); e.pause(); e.emettre('pagehide', 'window');
+  assert.deepEqual([e.vues().length, e.durees()], [0, []]);
   // Navigation privée (stockage refusé) : la même vue continue dans la page
   e = lecteurSimule({ sansStockage: true });
   e.ouvrir({ c: 'CAP-01', a: 'P', n: 0 }); await e.lire(0, 4); e.pause();
@@ -1081,7 +1110,11 @@ test('statistiques : vue détaillée enregistrée sans adresse IP ni nom, genre 
   const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
   assert.equal(mt.appareilDe(ipad), 'ordinateur');
   assert.equal(mt.appareilDe(ipad, 'tablette'), 'tablette');
-  assert.equal(mt.appareilDe('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'tablette'), 'ordinateur', 'indice accepté pour un Mac seulement');
+  assert.equal(mt.appareilDe('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'tablette'), 'ordinateur', 'indice accepté pour un Mac ou « X11; Linux » seulement');
+  const tabOrdi = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  assert.equal(mt.appareilDe(tabOrdi, 'tablette'), 'tablette', 'grande tablette Android dans Chrome (site pour ordinateur)');
+  assert.equal(mt.appareilDe(tabOrdi), 'ordinateur');
+  assert.equal(mt.appareilDe('Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) Chrome/131.0', 'tablette'), 'ordinateur', 'Chromebook');
   assert.equal(mt.appareilDe('Mozilla/5.0 (Linux; Android 13; SM-A135F) Mobile', 'tablette'), 'telephone');
   const crees = [];
   let panne = false;
@@ -1228,6 +1261,12 @@ test('statistiques : tableaux de la page d’administration (totaux, pays, genre
   assert.match(vide, /kpi__value">—<\/div><div class="kpi__label">Vues détaillées/);
   assert.match(vide, /kpi__value">—<\/div><div class="kpi__label">Temps total regardé/);
   assert.doesNotMatch(vide, /Vues par jour|au plus haut/, 'pas de graphique de zéros');
+  for (const carte of ['Vidéos vues', 'Durée moyenne par vue', 'Part moyenne', 'Vues complètes']) assert.match(vide, new RegExp('kpi__value">—</div><div class="kpi__label">' + carte), carte);
+  assert.doesNotMatch(vide, /Aucune vue détaillée\.|<h2>Pays<\/h2>/, 'pas de tableaux de répartition vides');
+  assert.match(vide, /<td>Capsules<\/td>\s*<td>5<\/td>\s*<td>—<\/td>/, 'par vidéo : compteur lu, vues de la période « — »');
+  const sansRien = await rendu({ stats: mt.statistiques([], { compteurs: { 'CAP-01': 5 } }), compteursIndisponibles: true, indisponible: 'base' });
+  assert.match(sansRien, /<td>Capsules<\/td>\s*<td>—<\/td>\s*<td>—<\/td>/, 'compteurs illisibles : « — »');
+  assert.doesNotMatch(sansRien, /<td>Capsules<\/td>\s*<td>\d/, 'aucun compteur chiffré');
   const rien = await rendu({ stats: mt.statistiques([], { jours: 7, maintenant: d('2027-01-10T12:00:00Z') }) });
   assert.doesNotMatch(rien, /Vues par jour/, 'aucune vue sur la période : pas de graphique');
   assert.match(rien, /kpi__value">0<\/div><div class="kpi__label">Vues détaillées/, 'table lisible, aucune vue : 0 exact');
