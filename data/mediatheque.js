@@ -58,7 +58,7 @@ const VIDEOS = [
   { code: 'PUB-LEC-09', titre: 'Progrès et bonheur', texte: 'Ton grand-père vivait sans téléphone : était-il moins heureux que toi ? Avec l’atelier « L’enquête sur le bonheur ».', cycle: '2', discipline: 'Philosophie', cours: 'Philosophie Terminale C, D, E', prix: 10000, acces: 'P', duree: '4:07', eschool: 216, niveau: 'Terminale' },
   { code: 'CAP-01', titre: 'Le pendule élastique', texte: 'L’énergie change de forme, pas de valeur.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 1re', prix: 10000, acces: 'P', duree: '0:52', eschool: [['1re A', 145], ['1re C', 146], ['1re D', 147]] },
   { code: 'CAP-02', titre: 'Dosage : pourquoi le pH fait-il un saut ?', texte: 'Une seule goutte suffit.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie Terminale', prix: 10000, acces: 'P', duree: '0:55', eschool: [['Terminale C', 158], ['Terminale D', 159]] },
-  { code: 'CAP-03', titre: 'Harmattan : pourquoi la portière pique ?', texte: 'Le taxi, l’air sec et l’électricité.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie', prix: 0, acces: 'P', duree: '0:54' },
+  { code: 'CAP-03', titre: 'Harmattan : pourquoi la portière pique ?', texte: 'Le taxi, l’air sec et l’électricité.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 1re C et D', prix: 10000, acces: 'P', duree: '0:54', eschool: [['1re C', 146], ['1re D', 147]] },
   { code: 'CAP-04', titre: 'Décanter, filtrer, distiller', texte: 'Retrouver de l’eau pure, en trois gestes.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 5e', prix: 5000, acces: 'P', duree: '0:50', eschool: 148 },
   { code: 'CAP-05', titre: 'Pourquoi ton ombre s’allonge-t-elle ?', texte: 'Du midi au soir, suis l’ombre d’un poteau.', cycle: '1', discipline: 'Physique-Chimie', cours: 'Physique-Chimie 4e', prix: 5000, acces: 'P', duree: '0:55', eschool: 152 },
   { code: 'CAP-06', titre: 'Chaleur et vitesse de réaction', texte: 'Plus vite, mais pas plus de produit.', cycle: '2', discipline: 'Physique-Chimie', cours: 'Physique-Chimie Terminale', prix: 10000, acces: 'P', duree: '0:52', eschool: [['Terminale C', 158], ['Terminale D', 159]] },
@@ -104,8 +104,9 @@ const A_LA_UNE = ['PUB-LEC-04', 'TUT-TP-02', 'CAP-09'];
 const TARIFS = { primaire: 15000, cycle1: 5000, cycle2: 10000, enseignant: { cycle1: 15000, cycle2: 20000 } };
 // Boutons « Abonne-toi » vers le cours de chaque vidéo (demande de la session hub E-School, acceptée par l'utilisateur
 // le 2 janvier 2027 : « Oui, prépare-les »). Numéros lus le 2 janvier 2027 sur la liste publique des cours « (2026) ».
-// Cours du CE1 : n° 5, confirmé le 2 janvier 2027 par le hub (relevés du Primaire).
-// Sans numéro sûr (Physique-Chimie sans niveau), le bouton reste sur l'inscription.
+// Cours du CE1 : n° 5, confirmé le 2 janvier 2027 par le hub (relevés du Primaire). CAP-03 (Harmattan) : rattachée par
+// l'utilisateur aux premières leçons d'électrostatique, « Champ électrostatique » en 1re C et 1re D (pas en 1re A),
+// relayé par le hub le 2 janvier 2027. Sans numéro (« un cours »), le bouton reste sur l'inscription.
 const ESCHOOL = {
   inscription: 'https://e-school.eduweb.ci/login/signup.php',
   connexion: 'https://e-school.eduweb.ci/login/index.php',
