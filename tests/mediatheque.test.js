@@ -178,101 +178,215 @@ test('compteur de visionnage : affiché sur chaque vidéo publique, pas sur la c
   assert.doesNotMatch(h, /data-vues="TUT-PLT-04"/);
 });
 
-test('compteur de visionnage : une vue par vidéo publique et parue, pas deux fois de suite par connexion', async () => {
+test('compteur de visionnage : une vue par vidéo publique et parue, pas deux fois de suite par navigateur', async () => {
   const lignes = {};
+  let panne = false;
   const prisma = { siteStat: {
-    upsert: async ({ where, create, update }) => { lignes[where.id] = lignes[where.id] ? lignes[where.id] + update.visits.increment : create.visits; },
-    findMany: async ({ where }) => Object.entries(lignes).filter(([id]) => id.startsWith(where.id.startsWith)).map(([id, visits]) => ({ id, visits })),
+    upsert: async ({ where, create, update }) => { if (panne) throw new Error('P1001'); lignes[where.id] = lignes[where.id] ? lignes[where.id] + update.visits.increment : create.visits; },
+    findMany: async ({ where }) => { if (panne) throw new Error('P1001'); return Object.entries(lignes).filter(([id]) => id.startsWith(where.id.startsWith)).map(([id, visits]) => ({ id, visits })); },
   } };
   const quand = d('2027-01-10T09:00:00Z');
-  const vue = (code, ip, maintenant = quand) => mt.compterVue(prisma, { code, ip, maintenant, lesMedias: MEDIAS });
-  assert.equal(await vue('CAP-01', '1.1.1.1'), true);
-  assert.equal(await vue('CAP-01', '1.1.1.1'), false, 'même connexion, aussitôt après');
-  assert.equal(await vue('CAP-01', '2.2.2.2'), true, 'autre connexion');
-  assert.equal(await vue('CAP-01', '1.1.1.1', new Date(quand.getTime() + 11 * 60 * 1000)), true, 'dix minutes plus tard');
-  assert.equal(await vue('PUB-DIS-01', '1.1.1.1'), false, 'vidéo supprimée : jamais comptée');
-  assert.equal(await avecCalendrier(() => vue('PUB-LEC-04', '1.1.1.1')), false, 'vidéo pas encore parue');
-  assert.equal(await vue('CAP-07', '1.1.1.1'), false, 'vidéo sans fichier');
-  assert.equal(await vue('site', '1.1.1.1'), false, 'code inconnu (la ligne « site » de SiteStat n’est jamais touchée)');
-  assert.deepEqual(lignes, { 'video:CAP-01': 3 });
-  assert.deepEqual(await mt.vues(prisma), { 'CAP-01': 3 });
-  // Instance qui vient de démarrer : liste des fichiers encore inconnue ({}), la vue est comptée d'après le
-  // catalogue (avant le 2 janvier 2027 : perdue, réponse 202)
-  const froid = (code, ip, lesMedias = {}, maintenant = quand) => mt.compterVue(prisma, { code, ip, maintenant, lesMedias });
-  assert.equal(await froid('CAP-01', '3.3.3.3'), true, 'instance froide : comptée');
-  assert.equal(await froid('CAP-01', '4.4.4.4', undefined), true, 'liste absente : comptée');
-  assert.equal(await froid('CAP-01', '3.3.3.3'), false, 'instance froide, même connexion aussitôt après');
-  assert.equal(await froid('PUB-DIS-01', '3.3.3.3'), false, 'instance froide, vidéo supprimée');
-  assert.equal(await avecCalendrier(() => froid('PUB-LEC-04', '3.3.3.3')), false, 'instance froide, vidéo pas encore parue');
-  assert.equal(await froid('site', '3.3.3.3'), false, 'instance froide, code inconnu');
-  const fermee = data.VIDEOS.find((v) => v.acces !== 'P' || v.masque);
-  if (fermee) assert.equal(await froid(fermee.code, '3.3.3.3'), false, 'vidéo réservée ou masquée');
-  assert.deepEqual(lignes, { 'video:CAP-01': 5 });
+  const apres = (min) => new Date(quand.getTime() + min * 60 * 1000);
+  const vue = (code, ip, navigateur, maintenant = quand) => mt.compterVue(prisma, { code, ip, navigateur, maintenant });
+  assert.equal(await vue('CAP-01', '1.1.1.1', 'nav0000aaaa'), true);
+  assert.equal(await vue('CAP-01', '1.1.1.1', 'nav0000aaaa'), false, 'même navigateur, aussitôt après');
+  assert.equal(await vue('CAP-01', '1.1.1.1', 'nav0000aaaa', apres(1.9)), false, 'même navigateur, moins de 2 min');
+  assert.equal(await vue('CAP-01', '1.1.1.1', 'nav0000aaaa', apres(2.1)), true, 'même navigateur, plus de 2 min après');
+  // Même adresse internet (classe, cybercafé, opérateur mobile) : chaque navigateur compte
+  assert.equal(await vue('CAP-01', '1.1.1.1', 'nav0000bbbb'), true, 'autre navigateur, même adresse');
+  assert.equal(await vue('CAP-01', '2.2.2.2', 'nav0000aaaa'), true, 'autre adresse');
+  // Sans identifiant (ou identifiant invalide) : l'adresse seule sert de filtre
+  assert.equal(await vue('CAP-02', '3.3.3.3'), true);
+  assert.equal(await vue('CAP-02', '3.3.3.3', 'x'), false, 'identifiant trop court : ignoré');
+  assert.equal(await vue('CAP-02', '3.3.3.3', 'a-b c<d>e"f'), false, 'identifiant invalide : ignoré');
+  assert.deepEqual(lignes, { 'video:CAP-01': 4, 'video:CAP-02': 1 });
+  // Garde-fou : 30 vues d'une vidéo par adresse et par 10 minutes au plus
+  for (let i = 0; i < 30; i++) assert.equal(await vue('CAP-04', '4.4.4.4', 'classe' + String(i).padStart(4, '0')), true, 'élève ' + i);
+  assert.equal(await vue('CAP-04', '4.4.4.4', 'classe0030'), false, '31e vue en 10 min');
+  assert.equal(await vue('CAP-05', '4.4.4.4', 'classe0030'), true, 'autre vidéo : comptée');
+  assert.equal(await vue('CAP-04', '4.4.4.4', 'classe0030', apres(10.1)), true, 'dix minutes plus tard');
+  assert.equal(lignes['video:CAP-04'], 31);
+  // Catalogue seul : vidéo supprimée, pas encore parue, inconnue, réservée ou masquée : jamais comptée
+  assert.equal(await vue('PUB-DIS-01', '5.5.5.5', 'nav0000aaaa'), false, 'vidéo supprimée');
+  assert.equal(await avecCalendrier(() => vue('PUB-LEC-04', '5.5.5.5', 'nav0000aaaa')), false, 'vidéo pas encore parue');
+  assert.equal(await vue('site', '5.5.5.5', 'nav0000aaaa'), false, 'code inconnu (la ligne « site » de SiteStat n’est jamais touchée)');
+  data.VIDEOS.push({ code: 'CAP-96', titre: 'Essai réservé', texte: '', cycle: '2', discipline: 'SVT', cours: '', prix: 0, acces: 'R', duree: '1:00' },
+    { code: 'CAP-97', titre: 'Essai masqué', texte: '', cycle: '2', discipline: 'SVT', cours: '', prix: 0, acces: 'P', masque: true, duree: '1:00' });
+  try {
+    assert.equal(await vue('CAP-96', '5.5.5.5', 'nav0000aaaa'), false, 'vidéo réservée');
+    assert.equal(await vue('CAP-97', '5.5.5.5', 'nav0000aaaa'), false, 'vidéo masquée');
+  } finally {
+    data.VIDEOS.splice(data.VIDEOS.findIndex((v) => v.code === 'CAP-96'), 2);
+  }
+  // Vidéo du catalogue : comptée même si la liste du stockage de cette instance est vide ou ancienne
+  // (instance qui démarre : vues perdues, réponse 202, jusqu'au 2 janvier 2027)
+  assert.equal(await vue('CAP-07', '5.5.5.5', 'nav0000aaaa'), true);
+  assert.equal(Object.keys(lignes).filter((k) => !/^video:CAP-0[124579]$/.test(k)).length, 0, 'aucune autre ligne');
+  // Base en panne : rien d'écrit, la vue peut être renvoyée tout de suite
+  panne = true;
+  await assert.rejects(vue('CAP-09', '6.6.6.6', 'nav0000aaaa'), /P1001/);
+  panne = false;
+  assert.equal(await vue('CAP-09', '6.6.6.6', 'nav0000aaaa'), true, 'renvoi accepté après la panne');
+  assert.equal(lignes['video:CAP-09'], 1);
+  // Compteurs : si la base ne répond pas, les derniers nombres lus plutôt que « 0 vue »
+  const lus = await mt.vues(prisma);
+  assert.equal(lus['CAP-01'], 4);
+  panne = true;
+  assert.deepEqual(await mt.vues(prisma), lus, 'base en panne : derniers compteurs lus');
+  panne = false;
 });
 
-test('compteur côté page : le nombre n’augmente que si le serveur a compté la vue (204), 6 h par navigateur', async () => {
+// Mini-environnement du lecteur pour les écouteurs du compteur (public/js/mediatheque.js)
+function lecteurSimule({ statut = 204, rejet = false, sansFetch = false, beacon = true, differe = false, sansStockage = false, stock = {} } = {}) {
   const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8').replace(/\r\n/g, '\n');
-  const src = js.slice(js.indexOf('  var compteePourCetteOuverture = false;'), js.indexOf('  // Pas de menu « Enregistrer la vidéo sous… »'));
-  assert.ok(src.includes("vid.addEventListener('timeupdate'"));
-  const monter = ({ statut = 204, rejet = false, sansFetch = false, beacon = true } = {}) => {
-    const env = { appels: [], beacons: [], stock: {}, spans: {} };
-    const vid = { currentTime: 0, duration: 60, addEventListener(t, f) { if (t === 'timeupdate') this.tick = f; } };
-    const localStorage = { getItem: (k) => env.stock[k] ?? null, setItem: (k, v) => { env.stock[k] = v; } };
-    const fetch = sansFetch ? undefined : (url, o) => { env.appels.push([url, o.method, String(o.body)]); return rejet ? Promise.reject(new Error('réseau')) : Promise.resolve({ status: statut }); };
-    const navigator = { sendBeacon: (url, corps) => { env.beacons.push(String(corps)); return beacon; } };
-    const document = { querySelectorAll: (sel) => { const c = /data-vues="([^"]+)"/.exec(sel)[1]; env.spans[c] = env.spans[c] || [{ lastChild: { textContent: ' 0 vue' } }]; return env.spans[c]; } };
-    const f = new Function('vid', 'localStorage', 'fetch', 'navigator', 'document', 'window',
-      'var cur = null;\n' + src + '\nreturn function (x) { cur = x; compteePourCetteOuverture = false; };');
-    env.ouvrir = f(vid, localStorage, fetch, navigator, document, { fetch });
-    env.vid = vid;
-    env.lu = (t) => { vid.currentTime = t; vid.tick(); return new Promise((ok) => setImmediate(ok)); };
-    env.affiche = (c) => (env.spans[c] ? env.spans[c][0].lastChild.textContent.replace(/\u00a0/g, ' ') : null);
-    return env;
+  const src = js.slice(js.indexOf('  var compteePourCetteOuverture = false'), js.indexOf('  // Pas de menu « Enregistrer la vidéo sous… »'));
+  const env = { appels: [], options: [], beacons: [], stock: { ...stock }, spans: {}, ecoutes: {}, enAttente: [] };
+  const on = (cible) => (t, fn) => { (env.ecoutes[cible + ':' + t] = env.ecoutes[cible + ':' + t] || []).push(fn); };
+  const vid = { currentTime: 0, duration: 60, paused: true, seeking: false, addEventListener: on('vid') };
+  const panne = () => { throw new Error('stockage indisponible'); };
+  const localStorage = sansStockage ? { getItem: panne, setItem: panne, removeItem: panne }
+    : { getItem: (k) => env.stock[k] ?? null, setItem: (k, v) => { env.stock[k] = String(v); }, removeItem: (k) => { delete env.stock[k]; } };
+  const fetch = sansFetch ? undefined : (url, o) => {
+    env.appels.push([url, o.method, String(o.body)]);
+    env.options.push({ keepalive: o.keepalive, credentials: o.credentials });
+    if (rejet) return Promise.reject(new Error('réseau'));
+    if (differe) return new Promise((ok) => { env.enAttente.push(() => ok({ status: statut })); });
+    return Promise.resolve({ status: statut });
   };
-  // Lecture réelle de 3 s, vue comptée : une requête, nombre affiché + 1, navigateur marqué
-  let e = monter();
+  const navigator = { sendBeacon: (url, corps) => { env.beacons.push([url, String(corps)]); return beacon; } };
+  const document = { querySelectorAll: (sel) => { const c = /data-vues="([^"]+)"/.exec(sel)[1]; env.spans[c] = env.spans[c] || [{ lastChild: { textContent: ' 0 vue' } }]; return env.spans[c]; } };
+  const f = new Function('vid', 'localStorage', 'fetch', 'navigator', 'document', 'window', 'URLSearchParams',
+    'var cur = null;\n' + src + '\nreturn function (x) { cur = x; nouvelleOuverture(); };');
+  const ouvrir = f(vid, localStorage, fetch, navigator, document, { fetch }, URLSearchParams);
+  env.ouvrir = (x) => { vid.paused = true; ouvrir(x); }; // nouvelle source : lecteur à l'arrêt jusqu'à « play »
+  env.vid = vid;
+  const emettre = (t) => (env.ecoutes['vid:' + t] || []).forEach((fn) => fn());
+  const attendre = () => new Promise((ok) => setImmediate(ok));
+  // Lecture de a à b secondes, par pas de 0,25 s (comme timeupdate) ; « play » seulement au départ d'une pause
+  env.lire = async (a, b) => {
+    if (vid.paused) { vid.paused = false; emettre('play'); }
+    for (let t = a; t <= b + 1e-9; t += 0.25) { vid.currentTime = t; emettre('timeupdate'); }
+    await attendre(); await attendre();
+  };
+  env.pause = () => { vid.paused = true; emettre('pause'); };
+  // Barre de lecture déplacée (vidéo en pause ou en lecture) : seeking, puis timeupdate à la nouvelle position
+  env.deplacer = async (t) => { vid.seeking = true; emettre('seeking'); vid.currentTime = t; emettre('timeupdate'); vid.seeking = false; emettre('timeupdate'); await attendre(); };
+  env.repondre = async () => { env.enAttente.splice(0).forEach((ok) => ok()); await attendre(); await attendre(); };
+  env.affiche = (c) => (env.spans[c] ? env.spans[c][0].lastChild.textContent.replace(/\u00a0/g, ' ') : null);
+  env.vues = () => env.appels.filter((a) => a[0] === '/mediatheque/vue').map((a) => a[2].replace(/&n=[a-z0-9]*/, ''));
+  return env;
+}
+
+test('compteur côté page : 3 s de lecture réelle, nombre augmenté si le serveur a compté la vue (204), 6 h par navigateur', async () => {
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8');
+  assert.match(js, /function ouvrir\(x\) \{\s+cur = x;\s+nouvelleOuverture\(\);/, 'chaque ouverture remet le compteur à zéro');
+  // Lecture réelle de 3 s, vue comptée : une requête (keepalive, sans sendBeacon), nombre affiché + 1
+  let e = lecteurSimule();
   const cap = { c: 'CAP-01', a: 'P', n: 4 };
   e.ouvrir(cap);
-  await e.lu(1.5);
-  assert.equal(e.appels.length, 0, 'moins de 3 s : rien');
-  await e.lu(3.2);
-  assert.deepEqual(e.appels, [['/mediatheque/vue', 'POST', 'code=CAP-01']]);
+  await e.lire(0, 2.75);
+  assert.equal(e.vues().length, 0, 'moins de 3 s : rien');
+  await e.lire(3, 3.25);
+  assert.deepEqual(e.vues(), ['code=CAP-01']);
+  assert.deepEqual(e.options[0], { keepalive: true, credentials: 'same-origin' });
+  assert.equal(e.beacons.length, 0, 'pas de sendBeacon en plus');
   assert.equal(e.affiche('CAP-01'), ' 5 vues');
   assert.equal(cap.n, 5);
   assert.ok(Number(e.stock['mtVue:CAP-01']) > Date.now() - 1000);
-  await e.lu(10);
-  assert.equal(e.appels.length, 1, 'une seule vue par ouverture');
-  e.ouvrir(cap); await e.lu(4);
-  assert.equal(e.appels.length, 1, 'même navigateur, moins de 6 h : pas de nouvelle vue');
-  // Vue refusée par le serveur (202) : nombre inchangé, rien de marqué, renvoyée à la prochaine ouverture
-  e = monter({ statut: 202 });
+  // Identifiant aléatoire du navigateur, gardé d'une ouverture à l'autre
+  const id = e.stock.mtNav;
+  assert.match(id, /^[a-z0-9]{8,32}$/);
+  assert.equal(e.appels[0][2], 'code=CAP-01&n=' + id);
+  await e.lire(3.5, 10);
+  assert.equal(e.vues().length, 1, 'une seule vue par ouverture');
+  e.ouvrir(cap); await e.lire(0, 4);
+  assert.equal(e.vues().length, 1, 'même navigateur, moins de 6 h : pas de nouvelle vue');
+  assert.equal(lecteurSimule({ stock: { mtNav: id } }).stock.mtNav, id, 'identifiant réutilisé');
+  // Limite des 6 h
+  e = lecteurSimule({ stock: { 'mtVue:CAP-02': String(Date.now() - 6 * 3600 * 1000 + 60000) } });
+  e.ouvrir({ c: 'CAP-02', a: 'P', n: 0 }); await e.lire(0, 4);
+  assert.equal(e.vues().length, 0, '5 h 59 après : pas de nouvelle vue');
+  e = lecteurSimule({ stock: { 'mtVue:CAP-02': String(Date.now() - 6 * 3600 * 1000 - 1000) } });
+  e.ouvrir({ c: 'CAP-02', a: 'P', n: 0 }); await e.lire(0, 4);
+  assert.equal(e.vues().length, 1, '6 h après : nouvelle vue');
+  // Avancer la barre ne compte pas : en pause, ou d'un bond pendant la lecture
+  e = lecteurSimule();
+  e.ouvrir({ c: 'CAP-04', a: 'P', n: 0 });
+  await e.deplacer(30);
+  assert.equal(e.vues().length, 0, 'barre avancée en pause : rien');
+  await e.lire(30, 31); await e.deplacer(50); await e.lire(50, 51.5);
+  assert.equal(e.vues().length, 0, 'bonds pendant la lecture (2,5 s jouées en tout) : rien');
+  await e.lire(51.75, 52);
+  assert.equal(e.vues().length, 1, '3 s jouées : comptée');
+  e = lecteurSimule();
+  e.ouvrir({ c: 'CAP-05', a: 'P', n: 0 });
+  e.vid.paused = false;
+  for (const t of [1, 5, 9]) { e.vid.currentTime = t; (e.ecoutes['vid:timeupdate'] || []).forEach((fn) => fn()); }
+  assert.equal(e.vues().length, 0, 'sauts de 4 s sans événement seeking : pas comptés');
+  // Barre tirée pas à pas (seeking reste vrai) ou positions qui changent vidéo en pause : rien
+  const tic = (t) => { e.vid.currentTime = t; (e.ecoutes['vid:timeupdate'] || []).forEach((fn) => fn()); };
+  e.vid.seeking = true; (e.ecoutes['vid:seeking'] || []).forEach((fn) => fn());
+  for (let t = 10; t <= 16; t += 0.5) tic(t);
+  e.vid.seeking = false;
+  assert.equal(e.vues().length, 0, 'barre tirée : pas comptée');
+  e.vid.paused = true;
+  for (let t = 20; t <= 26; t += 0.25) tic(t);
+  assert.equal(e.vues().length, 0, 'en pause : pas comptée');
+  // Repère de 6 h posé à l'envoi : page quittée avant la réponse, vue comptée par le serveur, pas de seconde vue
+  e = lecteurSimule({ differe: true });
+  const v6 = { c: 'CAP-06', a: 'P', n: 1 };
+  e.ouvrir(v6); await e.lire(0, 3.5);
+  assert.equal(e.vues().length, 1);
+  assert.ok(e.stock['mtVue:CAP-06'], 'repère posé dès l’envoi');
+  assert.equal(e.affiche('CAP-06'), null, 'nombre inchangé tant que le serveur n’a pas répondu');
+  e.ouvrir(v6); await e.lire(0, 4);
+  assert.equal(e.vues().length, 1, 'réouverture avant la réponse : pas de seconde vue');
+  // Réponse arrivée après un changement de vidéo : c'est la bonne vidéo qui augmente
+  e = lecteurSimule({ differe: true });
+  const a = { c: 'CAP-07', a: 'P', n: 3 }, b = { c: 'CAP-09', a: 'P', n: 8 };
+  e.ouvrir(a); await e.lire(0, 3.5);
+  e.ouvrir(b); await e.lire(0, 1);
+  await e.repondre();
+  assert.equal(e.affiche('CAP-07'), ' 4 vues');
+  assert.equal(a.n, 4); assert.equal(b.n, 8);
+  assert.equal(e.affiche('CAP-09'), null);
+  // Vue refusée par le serveur (202) : repère retiré, nombre inchangé, renvoyée à la prochaine ouverture seulement
+  e = lecteurSimule({ statut: 202 });
   const v2 = { c: 'CAP-02', a: 'P', n: 2 };
-  e.ouvrir(v2); await e.lu(3.5);
-  assert.equal(e.appels.length, 1);
+  e.ouvrir(v2); await e.lire(0, 10);
+  assert.equal(e.vues().length, 1, 'une seule requête pendant cette ouverture');
   assert.equal(e.affiche('CAP-02'), null, 'affichage inchangé');
   assert.equal(v2.n, 2);
-  assert.equal(e.stock['mtVue:CAP-02'], undefined);
-  e.ouvrir(v2); await e.lu(3.5);
-  assert.equal(e.appels.length, 2, 'renvoyée à la prochaine ouverture');
-  // Réseau coupé : nombre inchangé, rien de marqué
-  e = monter({ rejet: true });
-  e.ouvrir({ c: 'CAP-04', a: 'P', n: 0 }); await e.lu(3.5);
+  assert.equal(e.stock['mtVue:CAP-02'], undefined, 'repère retiré');
+  e.ouvrir(v2); await e.lire(0, 3.5);
+  assert.equal(e.vues().length, 2, 'renvoyée à la prochaine ouverture');
+  // Réseau coupé : nombre inchangé, repère retiré
+  e = lecteurSimule({ rejet: true });
+  e.ouvrir({ c: 'CAP-04', a: 'P', n: 0 }); await e.lire(0, 3.5);
   assert.equal(e.affiche('CAP-04'), null);
   assert.equal(e.stock['mtVue:CAP-04'], undefined);
   // Vidéo courte (2 s) : comptée à 1,5 s ; vidéo réservée : jamais
-  e = monter();
-  e.vid.duration = 2; e.ouvrir({ c: 'CAP-05', a: 'P', n: 0 }); await e.lu(1.6);
-  assert.equal(e.appels.length, 1);
-  e.vid.duration = 60; e.ouvrir({ c: 'X-01', a: 'R', n: 0 }); await e.lu(30);
-  assert.equal(e.appels.length, 1, 'vidéo réservée : jamais comptée');
-  // Navigateur sans fetch : sendBeacon (pas de réponse à lire)
-  e = monter({ sansFetch: true });
-  e.ouvrir({ c: 'CAP-06', a: 'P', n: 1 }); await e.lu(3.5);
-  assert.deepEqual(e.beacons, ['code=CAP-06']);
+  e = lecteurSimule();
+  e.vid.duration = 2; e.ouvrir({ c: 'CAP-05', a: 'P', n: 0 }); await e.lire(0, 1.25);
+  assert.equal(e.vues().length, 0);
+  await e.lire(1.5, 1.5);
+  assert.equal(e.vues().length, 1);
+  e.vid.duration = 60; e.ouvrir({ c: 'X-01', a: 'R', n: 0 }); await e.lire(0, 30);
+  assert.equal(e.vues().length, 1, 'vidéo réservée : jamais comptée');
+  // Navigateur sans fetch : sendBeacon (pas de réponse à lire) ; envoi refusé : nombre inchangé, repère retiré
+  e = lecteurSimule({ sansFetch: true });
+  e.ouvrir({ c: 'CAP-06', a: 'P', n: 1 }); await e.lire(0, 3.5);
+  assert.deepEqual(e.beacons.map((x) => [x[0], x[1].replace(/&n=[a-z0-9]*/, '')]), [['/mediatheque/vue', 'code=CAP-06']]);
   assert.equal(e.affiche('CAP-06'), ' 2 vues');
-  e = monter({ sansFetch: true, beacon: false });
-  e.ouvrir({ c: 'CAP-06', a: 'P', n: 1 }); await e.lu(3.5);
+  e = lecteurSimule({ sansFetch: true, beacon: false });
+  e.ouvrir({ c: 'CAP-06', a: 'P', n: 1 }); await e.lire(0, 3.5);
   assert.equal(e.affiche('CAP-06'), null, 'envoi refusé : nombre inchangé');
+  assert.equal(e.stock['mtVue:CAP-06'], undefined);
+  // Navigation privée (stockage indisponible) : la vue part quand même, sans identifiant
+  e = lecteurSimule({ sansStockage: true });
+  e.ouvrir({ c: 'CAP-01', a: 'P', n: 0 }); await e.lire(0, 3.5);
+  assert.deepEqual(e.appels.map((x) => x[2]), ['code=CAP-01&n=']);
+  assert.equal(e.affiche('CAP-01'), ' 1 vue');
 });
 
 

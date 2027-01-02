@@ -11,8 +11,12 @@ const stub = (mod, exports) => {
   const f = require.resolve(mod);
   require.cache[f] = { id: f, filename: f, loaded: true, exports };
 };
+const vuesComptees = [];
 stub('../data/prisma-store', {
-  siteStat: { findMany: async () => { lecturesBase++; return [{ id: 'video:CAP-01', visits: 7 }]; } },
+  siteStat: {
+    findMany: async () => { lecturesBase++; return [{ id: 'video:CAP-01', visits: 7 }]; },
+    upsert: async ({ where }) => { vuesComptees.push(where.id); return {}; },
+  },
 });
 stub('../services/fxrates', { meta: () => ({}), getRate: () => 1, ensureFresh: () => {} });
 const data = require('../data/mediatheque');
@@ -43,6 +47,8 @@ before(async () => {
     res.render = (vue, l) => vue === 'mediatheque-apercu' ? vrai(vue, l) : res.json({ vue, title: l.title, rubActive: l.rubActive, videoActive: l.videoActive, indisponible: l.indisponible, partage: l.partage, nombre: l.nombre, base: l.baseLiens });
     next();
   });
+  app.set('trust proxy', 1);
+  app.use(express.urlencoded({ extended: true }));
   app.use('/mediatheque/vignette', require('../routes/mediatheque-vignette'));
   app.use('/mediatheque', require('../routes/mediatheque'));
   app.use((req, res) => res.status(404).send('introuvable'));
@@ -257,4 +263,16 @@ test('ancienne adresse de la rubrique des leçons (« lecons-filmees ») : 301 v
   assert.equal(j.title, 'Visite une leçon complète — Médiathèque EduWeb');
   const h = await (await get('/mediatheque/video/pub-lec-05-im-restaurant', ROBOTS.Facebook)).text();
   assert.match(h, /og:image" content="[^"]+\/mediatheque\/vignette\/PUB-LEC-05\.v1\.jpg"/, 'visite de leçon : aperçu avec vignette');
+});
+
+test('POST /mediatheque/vue : 204 quand la vue est comptée (instance qui démarre comprise), 202 sinon, sans attendre le stockage', async () => {
+  const poster = (corps, ip) => fetch(racine + '/mediatheque/vue', { method: 'POST', body: new URLSearchParams(corps), headers: { 'x-forwarded-for': ip } });
+  const avant = lecturesStockage;
+  assert.equal((await poster({ code: 'CAP-01', n: 'eleve0001' }, '41.202.1.1')).status, 204, 'instance neuve : comptée');
+  assert.equal((await poster({ code: 'CAP-01', n: 'eleve0001' }, '41.202.1.1')).status, 202, 'même navigateur, aussitôt après');
+  assert.equal((await poster({ code: 'CAP-01', n: 'eleve0002' }, '41.202.1.1')).status, 204, 'autre élève, même adresse');
+  assert.equal((await poster({ code: 'CAP-98' }, '41.202.1.1')).status, 202, 'vidéo pas encore parue');
+  assert.equal((await poster({ code: 'site' }, '41.202.1.1')).status, 202, 'code inconnu');
+  assert.deepEqual(vuesComptees, ['video:CAP-01', 'video:CAP-01']);
+  assert.equal(lecturesStockage, avant, 'le stockage n’est pas consulté');
 });
