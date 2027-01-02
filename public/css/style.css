@@ -2027,7 +2027,7 @@ body { animation: pageFade 0.4s ease; }
 .mt-cad { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 700; text-align: center; padding: 14px; }
 .mt-carte__co { padding: 14px 15px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .mt-carte__co small { color: var(--primary-dark); font-weight: 700; }
-.mt-carte__t { font-size: 1.16rem; }
+.mt-carte__t { font-size: 1.16rem; font-family: var(--font-title); font-weight: 600; line-height: 1.2; }
 .mt-carte__co p { margin: 0; color: #56655a; font-size: .95rem; flex: 1; }
 .mt-carte__co .btn { font-size: .93rem; padding: 10px 12px; margin-top: 6px; }
 .mt-res { font-size: .9rem; color: #6b4e00; background: #fff4d1; border-radius: 8px; padding: 6px 10px; }

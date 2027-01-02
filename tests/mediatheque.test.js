@@ -460,8 +460,19 @@ test('« Visite une leçon complète » : Littéraire puis Scientifique, et par 
     assert.ok(data.NIVEAUX.includes(v.niveau), v.code + ' : niveau');
     assert.ok(data.FAMILLES.some((f) => f.disciplines.includes(v.discipline)), v.code + ' : discipline classée');
   });
-  // Une vidéo hors des listes n'est jamais perdue
-  assert.deepEqual(mt.rubriques([{ ...r.videos[0], code: 'PUB-LEC-99', discipline: 'Musique', niveau: '' }])[0].groupes.map((f) => f.titre), ['Autres']);
+  // Une vidéo hors des listes n'est jamais perdue : discipline inconnue, ou discipline connue à un niveau inconnu
+  const horsListes = [{ ...r.videos[0], code: 'PUB-LEC-98', discipline: 'Musique', niveau: '3e' }, { ...r.videos[0], code: 'PUB-LEC-99', discipline: 'Philosophie', niveau: 'Licence' }];
+  const rAutres = mt.rubriques([r.videos[0], ...horsListes])[0];
+  assert.deepEqual(rAutres.groupes.map((f) => [f.titre, f.niveaux.map((g) => [g.niveau, codes(g.videos)])]),
+    [['Littéraire', [['6e', ['PUB-LEC-01']]]], ['Autres', [['', ['PUB-LEC-98', 'PUB-LEC-99']]]]]);
+  const hAutres = await ejs.renderFile(path.join(__dirname, '..', 'views', 'mediatheque.ejs'), {
+    rubriques: [rAutres], une: null, disciplines: [], nombre: 3, rubActive: '', videoActive: '', titrePage: 'Médiathèque', lecteur: '[]',
+    tarifs: data.TARIFS, eschool: data.ESCHOOL, fcfa: mt.fcfa, libelleVues: mt.libelleVues, v: () => 'test',
+  });
+  const blocAutres = hAutres.slice(hAutres.indexOf('<h3 class="mt-famille__t">Autres</h3>'));
+  assert.ok(hAutres.includes('<h3 class="mt-famille__t">Autres</h3>'));
+  assert.deepEqual([...blocAutres.matchAll(/<article class="mt-carte" data-c="([^"]+)"/g)].map((m) => m[1]), ['PUB-LEC-98', 'PUB-LEC-99'], 'rendues sous « Autres »');
+  assert.doesNotMatch(blocAutres.slice(0, blocAutres.indexOf('<article')), /mt-niveau__t/, '« Autres » : sans titre de niveau');
   // Page : titres dans l'ordre, cartes sous leur niveau ; les autres rubriques ne sont pas classées
   const h = await rendre('2027-01-02T12:00:00Z');
   const sec = h.slice(h.indexOf('id="visite-une-lecon-complete"'), h.indexOf('id="capsules"'));
@@ -474,6 +485,10 @@ test('« Visite une leçon complète » : Littéraire puis Scientifique, et par 
   assert.doesNotMatch(h.slice(h.indexOf('id="capsules"')), /mt-famille/, 'capsules : sans classement');
   const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8');
   assert.match(js, /querySelectorAll\('\[data-bloc\]'\)\.forEach\(function \(b\) \{ b\.hidden = !b\.querySelector\('\.mt-carte:not\(\[hidden\]\)'\); \}\)/);
+  const iCartes = js.indexOf('carte.hidden = !ok;'), iBlocs = js.indexOf("querySelectorAll('[data-bloc]')"), iRub = js.indexOf('sec.hidden = !vus;');
+  assert.ok(iCartes > 0 && iCartes < iBlocs && iBlocs < iRub, 'blocs calculés après le filtre des cartes, avant la rubrique');
+  // Titres de carte sous les niveaux (h5) : même police que les autres titres de carte (h3)
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'style.css'), 'utf8'), /\.mt-carte__t \{ font-size: 1\.16rem; font-family: var\(--font-title\); font-weight: 600; line-height: 1\.2; \}/);
 });
 
 test('« Pourquoi s’abonner » : élèves, enseignants, encadreurs pédagogiques, aux tarifs de l’utilisateur', async () => {
@@ -487,7 +502,12 @@ test('« Pourquoi s’abonner » : élèves, enseignants, encadreurs pédagogiqu
   // Tarifs de data/mediatheque.js (fixés par l'utilisateur le 12 décembre 2026)
   assert.deepEqual(data.TARIFS, { primaire: 15000, cycle1: 5000, cycle2: 10000, enseignant: { cycle1: 15000, cycle2: 20000 } });
   assert.match(sec, /<b>5 000 FCFA<\/b> par discipline de la 6e à la 3e, <b>10 000 FCFA<\/b> de la 2nde à la Terminale, <b>15 000 FCFA<\/b> par classe au primaire/);
-  assert.match(sec, /Tarif enseignant : <b>15 000 FCFA<\/b> par discipline et par niveau de la 6e à la 3e, <b>20 000 FCFA<\/b> de la 2nde à la Terminale/);
+  assert.match(sec, /Tarif enseignant du secondaire : <b>15 000 FCFA<\/b> par discipline et par niveau de la 6e à la 3e, <b>20 000 FCFA<\/b> de la 2nde à la Terminale\. Au primaire, un seul tarif pour tous : <b>15 000 FCFA<\/b> par classe\./);
+  assert.match(sec, /<li>Au secondaire, le cours complet de votre discipline et de votre niveau, avec un accès enseignant\.<\/li>/, 'accès enseignant : au secondaire seulement');
+  // Calculateur : primaire limité aux niveaux qui ont des contenus
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8');
+  assert.match(js, /var P1 = \['CE1', 'CE2', 'CM1', 'CM2'\]/);
+  assert.doesNotMatch(js, /'CP1'|'CP2'|Maternelle'/);
   assert.match(sec, /Inspecteurs d’APFC : le parcours de l’enseignant, dans des groupes qui vous sont propres/);
   // Encadreurs d'APFC : mêmes tarifs que les enseignants du secondaire (rappel de l'utilisateur, 2 janvier 2027)
   const encadreurs = sec.slice(sec.indexOf('Encadreurs pédagogiques</h3>'));

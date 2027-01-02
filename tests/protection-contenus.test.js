@@ -24,19 +24,32 @@ before(async () => {
 });
 after(() => new Promise((ok) => serveur.close(ok)));
 
-test('robots.txt : collecte refusée aux robots d’apprentissage, aperçus et moteurs de recherche laissés libres', async () => {
+// Robots d'aperçu reconnus par la médiathèque (routes/mediatheque.js), lus dans le code pour suivre toute évolution
+const ROBOT_APERCU = (() => {
+  const m = lire('routes/mediatheque.js').match(/^const ROBOT_APERCU = \/(.+)\/i;$/m);
+  return new RegExp(m[1], 'i');
+})();
+
+test('robots.txt : collecte refusée aux robots des outils d’IA, aperçus de liens et moteurs de recherche laissés libres', async () => {
   const r = await fetch(base + '/robots.txt');
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('tdm-reservation'), '1', 'fichier statique : droits réservés aussi');
-  const txt = await r.text();
+  const txt = (await r.text()).replace(/\r\n/g, '\n'); // extraction Windows (autocrlf) : fins de ligne CRLF
   const groupes = txt.split(/\n\s*\n/).filter((g) => /User-agent:/i.test(g));
+  // Deux groupes seulement : le refus complet, puis la règle par défaut qui ouvre tout (aucun blocage partiel)
+  assert.equal(groupes.length, 2);
+  assert.deepEqual(groupes[1].trim().split('\n'), ['User-agent: *', 'Allow: /']);
+  assert.deepEqual(groupes[0].trim().split('\n').filter((l) => !/^User-agent: /.test(l)), ['Disallow: /']);
   const refuses = groupes.filter((g) => /^Disallow: \/\s*$/m.test(g)).flatMap((g) => [...g.matchAll(/^User-agent: (.+)$/gm)].map((m) => m[1].trim()));
   for (const robot of ['GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot', 'PerplexityBot', 'Bytespider', 'Meta-ExternalAgent', 'Applebot-Extended']) {
     assert.ok(refuses.includes(robot), robot + ' refusé');
   }
   // Aperçus des liens partagés (WhatsApp, Facebook, X, Telegram…) et moteurs de recherche : jamais bloqués
-  for (const robot of ['*', 'facebookexternalhit', 'WhatsApp', 'Twitterbot', 'TelegramBot', 'Googlebot', 'Bingbot', 'LinkedInBot']) {
+  for (const robot of ['*', 'facebookexternalhit', 'WhatsApp', 'Twitterbot', 'TelegramBot', 'Googlebot', 'Bingbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'Pinterestbot', 'redditbot']) {
     assert.ok(!refuses.some((x) => x.toLowerCase() === robot.toLowerCase()), robot + ' non bloqué');
+  }
+  for (const robot of refuses) {
+    assert.ok(!ROBOT_APERCU.test(robot) && !ROBOT_APERCU.test(robot + '/1.0'), robot + ' : robot d’aperçu de liens, jamais bloqué');
   }
   assert.match(txt, /^User-agent: \*\nAllow: \/$/m);
   assert.doesNotMatch(txt, /\bIA\b|intelligence artificielle/i, 'aucune piste donnée aux copistes');
@@ -66,7 +79,20 @@ test('mention de protection au pied de chaque page, balises de réserve dans l�
 
 test('médiathèque : ni menu « Enregistrer », ni glisser-déposer des images et des vidéos, pas de téléchargement', () => {
   const js = lire('public/js/mediatheque.js');
-  assert.match(js, /\['contextmenu', 'dragstart'\]\.forEach\(function \(type\) \{\n\s+document\.querySelector\('\.mediatheque'\)\.addEventListener\(type, function \(e\) \{ if \(e\.target\.closest\('img, video'\)\) e\.preventDefault\(\); \}\);/);
+  const bloc = js.slice(js.indexOf("['contextmenu', 'dragstart'].forEach"));
+  assert.ok(bloc.length < js.length, 'écouteurs posés');
+  // Essai du vrai écouteur sur des cibles factices : image, vidéo, texte glissé (nœud texte), bouton
+  const ecouteurs = {};
+  const racineDom = { addEventListener: (type, fn) => { ecouteurs[type] = fn; } };
+  new Function('document', bloc.slice(0, bloc.indexOf('});\n  });') + 8))({ querySelector: () => racineDom });
+  const essai = (type, cible) => { let bloque = false; ecouteurs[type]({ target: cible, preventDefault: () => { bloque = true; } }); return bloque; };
+  const element = (media) => ({ nodeType: 1, closest: (sel) => (sel === 'img, video' && media ? {} : null) });
+  for (const type of ['contextmenu', 'dragstart']) {
+    assert.equal(essai(type, element(true)), true, type + ' : image ou vidéo protégée');
+    assert.equal(essai(type, element(false)), false, type + ' : le reste de la page garde son menu');
+  }
+  assert.equal(essai('dragstart', { nodeType: 3, parentElement: element(false) }), false, 'texte glissé : pas d’erreur');
+  assert.equal(essai('dragstart', { nodeType: 3, parentElement: null }), false);
   assert.match(lire('public/css/style.css'), /\.mediatheque img, \.mediatheque video \{ -webkit-user-drag: none; user-select: none; -webkit-touch-callout: none; \}/);
   assert.match(lire('views/mediatheque.ejs'), /<video id="mtVideo"[^>]*controlslist="nodownload noremoteplayback" disablepictureinpicture>/);
 });
