@@ -8,6 +8,7 @@
 // la vidéo parue. Une vidéo programmée (parcours de leçon) reste ainsi introuvable avant sa date.
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const data = require('../data/mediatheque');
 
 const PREFIXE_BLOB = 'eduweb/mediatheque/';
@@ -155,10 +156,12 @@ function avantLecture({ ref, rub } = {}, maintenant = new Date()) {
   return undefined;
 }
 
-// Aperçu du lien (WhatsApp, Facebook…) : titre, description, vignette JPEG et adresse absolues
+// Aperçu du lien (WhatsApp, Facebook…) : titre, description, vignette JPEG et adresse absolues.
+// La version de la vignette est dans le chemin (…/TUT-TP-06.v3.jpg), pas en paramètre : chaque
+// version a son adresse propre, gardée longtemps par le cache, et lue sans détour par les robots.
 const vignetteJpeg = (code) => {
   const v = data.VIDEOS.find((x) => x.code === code);
-  return `${PAGE}/vignette/${code}.jpg?v=${(v && v.vignetteV) || 1}`;
+  return `${PAGE}/vignette/${code}.v${(v && v.vignetteV) || 1}.jpg`;
 };
 // « 2:55 » → « 2 min 55 », « 0:45 » → « 45 s »
 const enMinutes = (duree) => {
@@ -193,18 +196,65 @@ function partage(base, { video, rubrique, liste, une } = {}) {
   };
 }
 
-// Vignette en JPEG pour les aperçus de liens (toutes les applications ne lisent pas le WebP) ;
-// gardée en mémoire par instance. null si la vidéo n'a pas de vignette.
+// Vignette en JPEG pour les aperçus de liens (toutes les applications ne lisent pas le WebP).
+// Fichier préparé à l'avance (scripts/mediatheque-vignettes-apercu.js) servi tel quel, seulement s'il
+// vient de la vignette actuelle : même version et même empreinte de la WebP (apercu/manifeste.json).
+// Sinon (vignette remplacée sans relancer le script), conversion de la vignette actuelle par sharp :
+// jamais d'ancienne image sous une nouvelle adresse. Gardée en mémoire par instance et par version.
+// null si la vidéo n'a pas de vignette.
+const DOSSIER_VIGNETTES = path.join(__dirname, '..', 'public', 'images', 'mediatheque');
+const versionVignette = (code) => {
+  const v = data.VIDEOS.find((x) => x.code === code);
+  return (v && v.vignetteV) || 1;
+};
+const empreinte = (octets) => crypto.createHash('sha256').update(octets).digest('hex');
+let manifeste;
+const lireManifeste = () => {
+  if (manifeste === undefined) {
+    try { manifeste = JSON.parse(fs.readFileSync(path.join(DOSSIER_VIGNETTES, 'apercu', 'manifeste.json'), 'utf8')); } catch (e) {
+      console.warn('[mediatheque] manifeste des vignettes d’aperçu illisible (conversion à la volée) :', e.message);
+      manifeste = {};
+    }
+  }
+  return manifeste;
+};
 const jpegs = new Map();
 async function vignetteEnJpeg(code) {
   if (!data.VIDEOS.some((v) => v.code === code)) return null;
-  if (jpegs.has(code)) return jpegs.get(code);
-  const source = path.join(__dirname, '..', 'public', 'images', 'mediatheque', code + '.webp');
+  const cle = `${code}.v${versionVignette(code)}`;
+  if (jpegs.has(cle)) return jpegs.get(cle);
+  const source = path.join(DOSSIER_VIGNETTES, code + '.webp');
   if (!fs.existsSync(source)) return null;
-  const sharp = require('sharp'); // chargement paresseux, comme /api/sante/images
-  const jpeg = await sharp(source).flatten({ background: '#ffffff' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
-  jpegs.set(code, jpeg);
+  const webp = fs.readFileSync(source);
+  const prevu = lireManifeste()[code];
+  const prete = path.join(DOSSIER_VIGNETTES, 'apercu', code + '.jpg');
+  let jpeg;
+  if (prevu && prevu.v === versionVignette(code) && prevu.webp === empreinte(webp) && fs.existsSync(prete)) {
+    jpeg = fs.readFileSync(prete);
+  } else {
+    const sharp = require('sharp'); // chargement paresseux, comme /api/sante/images
+    jpeg = await sharp(webp).flatten({ background: '#ffffff' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+  }
+  jpegs.set(cle, jpeg);
   return jpeg;
+}
+
+// Aperçu du lien sans attendre la base ni le stockage : pour les robots d'aperçu (WhatsApp,
+// Facebook…), qui abandonnent la vignette si la page tarde, et pour une vidéo parue mais
+// momentanément sans fichier. Mêmes règles que la page (cible), avec la liste du stockage déjà en
+// mémoire (lesMedias) si l'instance en a une, sinon d'après le catalogue seul (fichiers supposés
+// présents). Vidéo ou rubrique parue mais sans fichier : l'aperçu la garde (le lien partagé aussi).
+// null (404), { rediriger, statut }, ou { video, rubrique, partage }.
+const TOUS_PRESENTS = new Proxy({}, { get: () => ({ H: '1' }) });
+function apercuCatalogue(base, demande = {}, maintenant = new Date(), lesMedias = null) {
+  const avant = avantLecture(demande, maintenant);
+  if (avant !== undefined) return avant;
+  const essai = (m) => { const liste = visibles(maintenant, m); return { liste, c: cible(liste, demande, maintenant) }; };
+  let { liste, c } = essai(lesMedias && Object.keys(lesMedias).length ? lesMedias : TOUS_PRESENTS);
+  if (c && c.indisponible) ({ liste, c } = essai(TOUS_PRESENTS));
+  if (!c || c.rediriger) return c;
+  const { video, rubrique } = c;
+  return { video, rubrique, partage: partage(base, { video, rubrique, liste, une: aLaUne(liste) }) };
 }
 
 function aLaUne(liste) {
@@ -278,4 +328,5 @@ module.exports = {
   visibles, rubriques, aLaUne, disciplines, fcfa, medias, lireListe, viderCache, PREFIXE_BLOB,
   vues, compterVue, libelleVues, CLE_VUES, apercuAccueil,
   slug, adresseVideo, adresseRubrique, codeDeReference, cible, avantLecture, partage, vignetteEnJpeg, vignette,
+  vignetteJpeg, versionVignette, apercuCatalogue,
 };

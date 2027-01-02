@@ -1,0 +1,114 @@
+{
+ "PUB-LEC-01": {
+  "v": 1,
+  "webp": "ffd00e4c5e13ec21d70514513d384c52f31b1a6bd66515b419d35263d4a2d805"
+ },
+ "PUB-LEC-02": {
+  "v": 1,
+  "webp": "97830fa77ec09791d9dcface198a333b9a406463a1397a516f2dae5317441d03"
+ },
+ "PUB-LEC-03": {
+  "v": 1,
+  "webp": "d8492e9cded48696ea078daa4c84194a7037004c1ea460c0ee39b19e3e4f9d29"
+ },
+ "PUB-LEC-04": {
+  "v": 1,
+  "webp": "c9b8ae446ae4d0ef9ebe5ec033195292e01b9628f806546c2edab9386c9c0182"
+ },
+ "PUB-LEC-05": {
+  "v": 1,
+  "webp": "9c9eed23884b0e72eef57b6dcd62651f5521aab84284751d015c5a631a095a55"
+ },
+ "PUB-LEC-06": {
+  "v": 1,
+  "webp": "3191c01648122ab348a06603f87d1c850095a8e7b4923c1f56cd9c7b81adbd1b"
+ },
+ "PUB-LEC-07": {
+  "v": 1,
+  "webp": "620d1f5d693d9fc800758de012ae5a1cfc90d2946336a5b877f2b79e87df6e47"
+ },
+ "PUB-LEC-08": {
+  "v": 1,
+  "webp": "685cbd6ca14bb0fd25f1990b93aca1c21b4c7179e5a60bfb4920942e492dd8df"
+ },
+ "CAP-01": {
+  "v": 1,
+  "webp": "0d7597f43f581102f2207be94358996922956e491ef813c28a20a442a0334e67"
+ },
+ "CAP-02": {
+  "v": 1,
+  "webp": "e8dc09854df649dd88c4e1a4f4aeca2c56e0bb7c06ea9a1826fa7d8956a6e3af"
+ },
+ "CAP-03": {
+  "v": 1,
+  "webp": "97c73b7b0ac278bc757ea316ccd1302abd68364b8e5c366e3ba6d6ed8140f9f4"
+ },
+ "CAP-04": {
+  "v": 1,
+  "webp": "83080c8af6e1240037747ba4af7cf780780601b18207abff74962ae7eb47ac92"
+ },
+ "CAP-05": {
+  "v": 1,
+  "webp": "b5e238ebe2202719b41a0e4898be68015e0db3b98732df0291763b1e2ec7d3a1"
+ },
+ "CAP-06": {
+  "v": 1,
+  "webp": "9e4fe0d55246ece6ed6f9f21f66d457e8e543585c5ede4e5966902ffb1f8c8ee"
+ },
+ "CAP-07": {
+  "v": 1,
+  "webp": "6795a957e7825a0d729b4ab79726ef94442eff605ce22e869bf9fe249a9253cc"
+ },
+ "CAP-08": {
+  "v": 1,
+  "webp": "d39530268009c4c551cdbb68a01c8398318d4819095b2100cd581002dcc01e4c"
+ },
+ "CAP-09": {
+  "v": 1,
+  "webp": "8ca015835ae32f0a9a70083b77c8d4e6d32aef88bd284f05a16dba50ada4c6f8"
+ },
+ "TUT-PLT-01": {
+  "v": 1,
+  "webp": "c455812196b2b6e3561a20b7913f5bc2631627de6b2a7f0a0bd10870f89dffeb"
+ },
+ "TUT-PLT-02": {
+  "v": 1,
+  "webp": "a530e3a006f32692e8fef5d00026713fb76631c7a8608c0a70af657bb62fb50e"
+ },
+ "TUT-PLT-03": {
+  "v": 1,
+  "webp": "5964c11b5c4529aff680b1d2cbb70edee5b04cc081594a1707fcb521fc888693"
+ },
+ "TUT-TP-01": {
+  "v": 1,
+  "webp": "0d6fef016941ac5533a86f7766333cee500adb7a05f5892800c8504076d63894"
+ },
+ "TUT-TP-02": {
+  "v": 1,
+  "webp": "a5cad7578e1b7dd284f7c62d2ebe5ba7d37a7a7b3e54d4cd3eede4572f4caa8e"
+ },
+ "TUT-TP-03": {
+  "v": 1,
+  "webp": "de45b5e00cf2458543117d9ec3de9476fafee480981390fd4978292bd0a79256"
+ },
+ "TUT-TP-04": {
+  "v": 1,
+  "webp": "09c6fbb675c22978086704255ef1ae2f2ee040c051846ea00bbef9b9dbece0de"
+ },
+ "TUT-TP-05": {
+  "v": 1,
+  "webp": "bd7bc5eede508e577438ba76a8b282912de948590c95379b10d3f14f4fdf26e0"
+ },
+ "TUT-TP-06": {
+  "v": 3,
+  "webp": "6c27556c600ae975d685b0513f2c4277cb7ca7e9199f945f3d213baa0d026916"
+ },
+ "TUT-TP-07": {
+  "v": 1,
+  "webp": "da57cc9717ee724f6b62b369ca2f6b4da36063efafe5c760a4251b14f57e2dfd"
+ },
+ "ANN-02": {
+  "v": 1,
+  "webp": "25d6ae530e4473b45fa6a0f8961c9c0ebe13333f8b7e59420b10a0e977db3694"
+ }
+}
