@@ -17,8 +17,18 @@ const MANIFESTE = path.join(CIBLE, 'manifeste.json');
 
 (async () => {
   fs.mkdirSync(CIBLE, { recursive: true });
+  // Manifeste absent : premier passage, seulement s'il n'y a encore aucune vignette préparée. Absent
+  // ou illisible (conflit de fusion…) sinon : arrêt, le garde-fou ci-dessous ne pourrait rien vérifier.
   let ancien = {};
-  try { ancien = JSON.parse(fs.readFileSync(MANIFESTE, 'utf8')); } catch { /* premier passage */ }
+  if (fs.existsSync(MANIFESTE)) {
+    try { ancien = JSON.parse(fs.readFileSync(MANIFESTE, 'utf8')); } catch (e) {
+      console.error(`manifeste.json illisible (${e.message}) : le reprendre dans git (git checkout -- ${path.relative(process.cwd(), MANIFESTE)}), puis relancer`);
+      process.exit(1);
+    }
+  } else if (fs.readdirSync(CIBLE).some((f) => f.endsWith('.jpg'))) {
+    console.error('manifeste.json absent alors que des vignettes sont préparées : le reprendre dans git, puis relancer');
+    process.exit(1);
+  }
   const manifeste = {};
   const erreurs = [];
   for (const v of data.VIDEOS) {

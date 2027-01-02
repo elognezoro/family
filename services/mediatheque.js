@@ -211,7 +211,10 @@ const empreinte = (octets) => crypto.createHash('sha256').update(octets).digest(
 let manifeste;
 const lireManifeste = () => {
   if (manifeste === undefined) {
-    try { manifeste = JSON.parse(fs.readFileSync(path.join(DOSSIER_VIGNETTES, 'apercu', 'manifeste.json'), 'utf8')); } catch { manifeste = {}; }
+    try { manifeste = JSON.parse(fs.readFileSync(path.join(DOSSIER_VIGNETTES, 'apercu', 'manifeste.json'), 'utf8')); } catch (e) {
+      console.warn('[mediatheque] manifeste des vignettes d’aperçu illisible (conversion à la volée) :', e.message);
+      manifeste = {};
+    }
   }
   return manifeste;
 };
@@ -236,16 +239,19 @@ async function vignetteEnJpeg(code) {
   return jpeg;
 }
 
-// Aperçu du lien d'après le catalogue seul, sans lire la base ni le stockage : pour les robots
-// d'aperçu (WhatsApp, Facebook…), qui abandonnent la vignette si la page tarde, et pour une vidéo
-// parue mais momentanément sans fichier. Mêmes règles que la page (cible), les fichiers vidéo étant
-// supposés présents. null (404), { rediriger, statut }, ou { video, rubrique, partage }.
+// Aperçu du lien sans attendre la base ni le stockage : pour les robots d'aperçu (WhatsApp,
+// Facebook…), qui abandonnent la vignette si la page tarde, et pour une vidéo parue mais
+// momentanément sans fichier. Mêmes règles que la page (cible), avec la liste du stockage déjà en
+// mémoire (lesMedias) si l'instance en a une, sinon d'après le catalogue seul (fichiers supposés
+// présents). Vidéo ou rubrique parue mais sans fichier : l'aperçu la garde (le lien partagé aussi).
+// null (404), { rediriger, statut }, ou { video, rubrique, partage }.
 const TOUS_PRESENTS = new Proxy({}, { get: () => ({ H: '1' }) });
-function apercuCatalogue(base, demande = {}, maintenant = new Date()) {
+function apercuCatalogue(base, demande = {}, maintenant = new Date(), lesMedias = null) {
   const avant = avantLecture(demande, maintenant);
   if (avant !== undefined) return avant;
-  const liste = visibles(maintenant, TOUS_PRESENTS);
-  const c = cible(liste, demande, maintenant);
+  const essai = (m) => { const liste = visibles(maintenant, m); return { liste, c: cible(liste, demande, maintenant) }; };
+  let { liste, c } = essai(lesMedias && Object.keys(lesMedias).length ? lesMedias : TOUS_PRESENTS);
+  if (c && c.indisponible) ({ liste, c } = essai(TOUS_PRESENTS));
   if (!c || c.rediriger) return c;
   const { video, rubrique } = c;
   return { video, rubrique, partage: partage(base, { video, rubrique, liste, une: aLaUne(liste) }) };

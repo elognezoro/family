@@ -22,8 +22,10 @@ const baseLiens = (req) => (process.env.VERCEL_ENV === 'preview' && /\.vercel\.a
 // Jetons des robots seulement, jamais ceux des navigateurs intégrés aux applications (Snapchat, Pinterest,
 // Facebook, Instagram…), dont les visiteurs doivent recevoir la vraie page et son lecteur.
 // WhatsApp/… : WhatsApp, et Signal qui se présente ainsi ; facebookexternalhit : Facebook, Instagram,
-// Messenger et iMessage ; Snap URL Preview : Snapchat ; Pinterest/0. : Pinterest ; Cardyb : Bluesky.
-const ROBOT_APERCU = /^WhatsApp\/|facebookexternalhit|facebookcatalog|\bFacebot\b|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterestbot|^Pinterest\/0\.|Snap URL Preview|redditbot|Embedly|Iframely|vkShare|\(Mastodon\/|Cardyb/i;
+// Messenger et iMessage ; GoogleMessages : SMS/RCS d'Android ; MicrosoftPreview, SkypeUriPreview :
+// Teams, Outlook, Skype ; Snap URL Preview : Snapchat ; Pinterest/0. : Pinterest ; Cardyb : Bluesky ;
+// Mastodon avant 4.3 « http.rb/… (Mastodon/…) », depuis « Mastodon/… (http.rb/…) ».
+const ROBOT_APERCU = /^WhatsApp\/|facebookexternalhit|facebookcatalog|\bFacebot\b|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|MicrosoftPreview|GoogleMessages|Google Web Preview|Pinterestbot|^Pinterest\/0\.|Snap URL Preview|redditbot|Embedly|Iframely|vkShare|\(Mastodon\/|^Mastodon\/[\d.]+ \(http\.rb\/|Cardyb/i;
 const estRobotApercu = (req) => ROBOT_APERCU.test(req.get('user-agent') || '') && !('lecteur' in req.query);
 const titreDe = (video, rubrique) => video ? `${video.titre} — Médiathèque EduWeb` : rubrique ? `${rubrique.titre} — Médiathèque EduWeb` : TITRE;
 
@@ -34,7 +36,8 @@ async function afficher(req, res, demande) {
   res.vary('User-Agent'); // réponse différente pour les robots d'aperçu
   // « ?lecteur » : la vraie page, même pour un robot (lien « Regarder » de la page d'aperçu)
   if (estRobotApercu(req)) {
-    const a = mt.apercuCatalogue(baseLiens(req), demande, maintenant);
+    // Liste du stockage déjà en mémoire (jamais attendue) : l'aperçu montre les mêmes vidéos que la page
+    const a = mt.apercuCatalogue(baseLiens(req), demande, maintenant, await mt.medias({ attendre: false }));
     if (!a) return false;
     if (a.rediriger) {
       res.set('Cache-Control', a.statut === 301 ? 'public, max-age=3600' : 'no-store');
@@ -47,13 +50,17 @@ async function afficher(req, res, demande) {
   }
   // Adresse inconnue ou vidéo non parue : réponse tout de suite, sans lire la base ni le stockage
   const d = mt.avantLecture(demande, maintenant);
-  const choix = d !== undefined ? d : await (async () => {
+  let choix = d !== undefined ? d : await (async () => {
     const [lesMedias, compteurs] = await Promise.all([mt.medias(), mt.vues(prisma)]);
     const liste = mt.visibles(maintenant, lesMedias).map((v) => ({ ...v, vues: compteurs[v.code] || 0 }));
     const c = mt.cible(liste, demande, maintenant);
     return c && { ...c, liste };
   })();
   if (!choix) return false; // rubrique inconnue : 404
+  // Vidéo parue mais fichier absent de la liste du stockage : aperçu d'après le catalogue (le lien
+  // partagé garde sa vignette), et adresse courte menée à l'adresse complète, comme pour un robot
+  const secours = choix.indisponible ? mt.apercuCatalogue(baseLiens(req), demande, maintenant) : null;
+  if (secours && secours.rediriger) choix = secours;
   if (choix.rediriger) {
     // Ancienne adresse d'une vidéo (titre changé) : 301, gardée une heure seulement par le navigateur
     res.set('Cache-Control', choix.statut === 301 ? 'public, max-age=3600' : 'no-store');
@@ -61,7 +68,7 @@ async function afficher(req, res, demande) {
     return true;
   }
   const { video, rubrique, liste } = choix;
-  // Vidéo parue mais fichier absent de la liste du stockage : l'adresse partagée est gardée
+  // L'adresse partagée est gardée : « momentanément indisponible »
   if (choix.indisponible) res.status(503).set('Cache-Control', 'no-store');
   const base = baseLiens(req);
   // Données du lecteur et des filtres : seulement les vidéos visibles (jamais de fichier réservé)
@@ -71,10 +78,9 @@ async function afficher(req, res, demande) {
   }));
   const rubs = mt.rubriques(liste), une = mt.aLaUne(liste);
   res.render('mediatheque', {
-    title: titreDe(video, rubrique),
+    title: secours ? titreDe(secours.video, secours.rubrique) : titreDe(video, rubrique),
     bodyClass: 'page-mediatheque',
-    // Vidéo momentanément sans fichier : aperçu d'après le catalogue (le lien partagé garde sa vignette)
-    partage: choix.indisponible ? ((mt.apercuCatalogue(base, demande, maintenant) || {}).partage || null) : mt.partage(base, { video, rubrique, liste, une }),
+    partage: secours ? secours.partage : mt.partage(base, { video, rubrique, liste, une }),
     baseLiens: base,
     indisponible: choix.indisponible || '',
     rubriques: rubs,

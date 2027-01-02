@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const express = require('express');
 
 // ─── Base et stockage factices ───
-let lecturesBase = 0, lecturesStockage = 0, stockageEnPanne = false;
+let lecturesBase = 0, lecturesStockage = 0, stockageEnPanne = false, stockageLent = false;
 const stub = (mod, exports) => {
   const f = require.resolve(mod);
   require.cache[f] = { id: f, filename: f, loaded: true, exports };
@@ -21,6 +21,7 @@ data.VIDEOS.push({ code: 'CAP-98', titre: 'Essai futur', texte: 'x', cycle: '2',
 stub('@vercel/blob', {
   list: async () => {
     lecturesStockage++;
+    if (stockageLent) await new Promise((ok) => setTimeout(ok, 3000).unref());
     if (stockageEnPanne) throw new Error('panne simulée');
     return {
       hasMore: false,
@@ -49,7 +50,7 @@ before(async () => {
   racine = `http://127.0.0.1:${serveur.address().port}`;
 });
 after(() => serveur && serveur.close());
-beforeEach(() => { stockageEnPanne = false; mt.viderCache(); });
+beforeEach(() => { stockageEnPanne = false; stockageLent = false; mt.viderCache(); });
 
 const get = (chemin, ua) => fetch(racine + chemin, { redirect: 'manual', headers: ua ? { 'user-agent': ua } : {} });
 
@@ -154,7 +155,11 @@ const ROBOTS = {
   Pinterest: 'Pinterest/0.2 (+https://www.pinterest.com/bot.html)',
   Snapchat: 'Snap URL Preview Service; bot; snapchat; https://developers.snap.com/robots',
   Bluesky: 'Mozilla/5.0 (compatible; Bluesky Cardyb/1.1; +mailto:support@bsky.app)',
-  Mastodon: 'http.rb/5.1.1 (Mastodon/4.2.1; +https://mastodon.social/)',
+  'Mastodon 4.2': 'http.rb/5.1.1 (Mastodon/4.2.1; +https://mastodon.social/)',
+  'Mastodon 4.3': 'Mastodon/4.3.8 (http.rb/5.2.0; +https://mastodon.social/)',
+  'Google Messages': 'GoogleMessages',
+  'Google Web Preview': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko; Google Web Preview) Chrome/126.0.0.0 Safari/537.36',
+  'Teams/Outlook': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko; compatible; MicrosoftPreview/2.0; +https://aka.ms/MicrosoftPreview) Chrome/126.0.0.0 Safari/537.36',
 };
 // Navigateurs intégrés aux applications : de vrais visiteurs, qui doivent recevoir la vraie page
 const NAVIGATEURS = {
@@ -190,16 +195,18 @@ test('rubrique dont les cartes visibles sont réservées : même réponse au rob
     assert.equal((await get('/mediatheque/Decouvrir-une-discipline', ROBOTS.WhatsApp)).status, 301);
   } finally { data.VIDEOS.pop(); }
 });
-test('robots d’aperçu : balises tout de suite, sans lire la base ni le stockage, jamais gardées par le CDN', async () => {
+test('robots d’aperçu : balises tout de suite, sans lire la base ni attendre le stockage, jamais gardées par le CDN', async () => {
+  stockageLent = true; // liste du stockage de 3 s : jamais attendue pour un robot
   for (const [nom, ua] of Object.entries(ROBOTS)) {
-    const avant = [lecturesBase, lecturesStockage];
+    const avant = lecturesBase, t = Date.now();
     const r = await get('/mediatheque/video/cap-01-le-pendule-elastique', ua);
     assert.equal(r.status, 200, nom);
     assert.equal(r.headers.get('cache-control'), 'private, no-cache', nom);
     const h = await r.text();
     assert.match(h, /<meta property="og:image" content="[^"]+\/mediatheque\/vignette\/CAP-01\.v\d+\.jpg">/, nom);
     assert.match(h, /<meta property="og:title" content="Le pendule élastique — Médiathèque EduWeb">/, nom);
-    assert.deepEqual([lecturesBase, lecturesStockage], avant, nom + ' : ni base ni stockage');
+    assert.equal(lecturesBase, avant, nom + ' : pas de lecture de la base');
+    assert.ok(Date.now() - t < 1000, nom + ' : réponse sans attendre le stockage');
   }
   const rub = await get('/mediatheque/capsules', ROBOTS.WhatsApp);
   assert.match(await rub.text(), /og:url" content="[^"]+\/mediatheque\/capsules"/);
@@ -208,6 +215,7 @@ test('robots d’aperçu : balises tout de suite, sans lire la base ni le stocka
   const futur = await get('/mediatheque/video/cap-98-essai-futur', ROBOTS.WhatsApp);
   assert.equal(futur.status, 302, 'rien d’une vidéo non parue, même pour un robot');
   assert.equal((await get('/mediatheque/inconnue', ROBOTS.WhatsApp)).status, 404);
+  stockageLent = false; mt.viderCache();
   // Visiteur : la vraie page
   const j = await (await get('/mediatheque/video/cap-01-le-pendule-elastique', 'Mozilla/5.0 (Linux; Android 14) Chrome/126')).json();
   assert.equal(j.videoActive, 'CAP-01');
@@ -218,4 +226,22 @@ test('vidéo momentanément sans fichier : la page garde l’aperçu du lien (vi
   const j = await (await get('/mediatheque/video/cap-01-le-pendule-elastique')).json();
   assert.equal(j.indisponible, 'video');
   assert.match(j.partage.image, /CAP-01\.v\d+\.jpg$/);
+});
+
+test('robot : l’aperçu d’une rubrique montre les vidéos de la page (liste du stockage déjà en mémoire)', async () => {
+  // Liste en mémoire où CAP-01 n'a pas de fichier (envoi en cours) : la page ne la montre pas, l'aperçu non plus
+  const complete = data.VIDEOS.map((v) => ({ pathname: `eduweb/mediatheque/${v.code}_H-x.mp4`, url: `https://blob.test/${v.code}_H-x.mp4`, uploadedAt: '2027-01-01T00:00:00Z' }));
+  const blob = require('@vercel/blob'), listeReelle = blob.list;
+  blob.list = async () => ({ hasMore: false, blobs: complete.filter((b) => !b.pathname.includes('CAP-01_')) });
+  try {
+    mt.viderCache();
+    await mt.medias();
+    const visiteur = await (await get('/mediatheque/capsules', NAVIGATEURS['Chrome Android'])).json();
+    const h = await (await get('/mediatheque/capsules', ROBOTS.WhatsApp)).text();
+    assert.equal(h.match(/og:description" content="([^"]+)"/)[1], visiteur.partage.description, 'même description que la page');
+    assert.doesNotMatch(h, /CAP-01|pendule/i);
+    // Sa propre adresse : gardée, avec sa vignette (vidéo parue, fichier momentanément absent)
+    const v = await (await get('/mediatheque/video/cap-01-le-pendule-elastique', ROBOTS.WhatsApp)).text();
+    assert.match(v, /og:image" content="[^"]+\/mediatheque\/vignette\/CAP-01\.v1\.jpg"/);
+  } finally { blob.list = listeReelle; mt.viderCache(); }
 });
