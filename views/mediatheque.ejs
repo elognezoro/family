@@ -114,12 +114,14 @@
             <% r.groupes.forEach(function (f) { %>
               <div class="mt-famille" data-bloc>
                 <h3 class="mt-famille__t"><%= f.titre %></h3>
+                <div class="mt-famille__niveaux">
                 <% f.niveaux.forEach(function (g) { %>
                   <div class="mt-niveau" data-bloc>
                     <% if (g.niveau) { %><h4 class="mt-niveau__t"><%= g.niveau %></h4><% } %>
                     <% grille(g.videos, 'h5') %>
                   </div>
                 <% }) %>
+                </div>
               </div>
             <% }) %>
           <% } else { grille(r.videos, 'h3'); } %>

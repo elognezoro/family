@@ -2000,6 +2000,14 @@ body { animation: pageFade 0.4s ease; }
 .mt-famille + .mt-famille { margin-top: 30px; }
 .mt-famille__t { font-size: 1.25rem; margin: 8px 0 4px; padding-left: 10px; border-left: 4px solid var(--primary); }
 .mt-niveau__t { font-size: .95rem; margin: 14px 0 8px; color: var(--primary-dark); text-transform: none; letter-spacing: .02em; }
+/* Niveaux côte à côte sur grand écran (une colonne par carte affichée), les uns sous les autres sur téléphone */
+.mt-famille__niveaux { display: flex; flex-wrap: wrap; gap: 0 20px; align-items: flex-start; }
+.mt-niveau { flex: 0 1 auto; min-width: 0; }
+.mt-niveau .mt-grille { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(240px, 265px); }
+@media (max-width: 900px) {
+  .mt-niveau { flex-basis: 100%; }
+  .mt-niveau .mt-grille { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); }
+}
 .mt-partager { display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid #b9cfc0; background: #fff; border-radius: 99px; padding: 7px 14px; font: inherit; font-size: .92rem; font-weight: 600; color: var(--primary-dark); cursor: pointer; min-height: 40px; text-decoration: none; }
 .mt-partager:hover { border-color: var(--primary-dark); background: var(--primary-light); }
 .mt-partager--wa { color: #0b6b3a; }
