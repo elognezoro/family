@@ -97,7 +97,16 @@
   var estOuvert = function () { return !!dlg.open || dlg.hasAttribute('open'); };
   var res = function (x) { return x.c.indexOf('TUT-TP-') === 0 ? '<span class="mt-res">🔒 Le TP à faire est réservé aux abonnés</span>' : ''; };
   var prix = function (x) { return x.px ? '<span class="mt-prix"><b>' + F(x.px) + '</b> · abonnement annuel</span>' : ''; };
-  function cta(x, classe) {
+  // Bouton d'abonnement : le bloc de la carte de la vidéo, repris tel quel (un seul modèle, views/mediatheque.ejs) ;
+  // court : sans les trois étapes (écran de fin)
+  function cta(x, classe, court) {
+    var bloc = document.querySelector('.mt-carte[data-c="' + x.c + '"] .mt-abo');
+    if (bloc) {
+      var copie = bloc.cloneNode(true);
+      if (court) copie.querySelectorAll('.mt-abo__etapes').forEach(function (e) { e.parentNode.removeChild(e); });
+      if (classe) copie.querySelectorAll('.btn--primary').forEach(function (e) { e.classList.remove('btn--primary'); e.classList.add(classe); });
+      return copie.outerHTML;
+    }
     var c = 'btn ' + (classe || 'btn--primary') + ' mt-cta';
     if (x.cta === 'participer') return '<a class="' + c + '" target="_blank" rel="noopener" href="' + esc(S) + '">Crée ton compte pour participer</a>';
     if (!x.co) return '';
@@ -215,7 +224,7 @@
     $('mtFp').textContent = tp ? 'Le laboratoire virtuel s’ouvre avec l’abonnement annuel : ' + cur.co + (cur.px ? ', ' + F(cur.px) + '.' : '.')
       : precis ? 'Le cours complet t’attend : ' + cur.co + suite
       : 'Choisis tes cours et prends ton abonnement annuel en quelques minutes.';
-    $('mtFa').innerHTML = cta(cur, 'btn--amber');
+    $('mtFa').innerHTML = cta(cur, 'btn--amber', true);
     $('mtFin').hidden = false;
   });
   $('mtRevoir').addEventListener('click', function () { $('mtFin').hidden = true; vid.currentTime = 0; vid.play(); });

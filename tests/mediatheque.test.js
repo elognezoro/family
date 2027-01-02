@@ -148,9 +148,13 @@ test('page : inscription toujours proposée, abonnement annuel, mention de prote
   assert.doesNotMatch(h, /\sdownload[\s=>]/, 'aucun bouton de téléchargement');
   assert.match(h, /controlslist="nodownload noremoteplayback"/);
   assert.doesNotMatch(h, /drive\.google|elevenlabs|intelligence artificielle|\bIA\b|file:\/\//i);
-  // Aucun lien vers un TP ou un cours d'E-School : seulement l'inscription et la connexion
+  // Jamais de lien vers un TP ni vers une activité d'E-School : l'inscription, la connexion et, depuis le 2 janvier 2027
+  // (boutons « Abonne-toi » vers le cours de la vidéo, accord de l'utilisateur), la page d'inscription au cours
   const eschool = [...new Set((h.match(/https:\/\/e-school\.eduweb\.ci[^"'\s<]*/g) || []))].sort();
-  assert.deepEqual(eschool, ['https://e-school.eduweb.ci/login/index.php', 'https://e-school.eduweb.ci/login/signup.php']);
+  const autorisees = /^https:\/\/e-school\.eduweb\.ci\/(login\/index\.php|login\/signup\.php|enrol\/index\.php\?id=\d+)$/;
+  assert.deepEqual(eschool.filter((u) => !autorisees.test(u)), [], 'aucun lien vers un TP, une activité ou une autre page');
+  assert.ok(eschool.includes('https://e-school.eduweb.ci/login/index.php') && eschool.includes('https://e-school.eduweb.ci/login/signup.php'));
+  assert.doesNotMatch(h, /\/mod\/|course\/view\.php|scorm/i);
   assert.match(h, /🔒 Le TP à faire est réservé aux abonnés/);
   assert.match(h, /<b>5\u00a0000\u00a0FCFA<\/b> · abonnement annuel/);
 });
@@ -523,4 +527,49 @@ test('« Pourquoi s’abonner » : élèves, enseignants, encadreurs pédagogiqu
   });
   assert.match(sans, /id="pourquoi-s-abonner"/);
   assert.doesNotMatch(sans, /data-c="TUT-PLT-02"/);
+});
+
+test('boutons « Abonne-toi » : vers le cours de la vidéo, trois étapes, « J’ai déjà un compte » (demande relayée par le hub E-School)', async () => {
+  // Numéros de cours : donnée de chaque vidéo (lus par le hub le 2 janvier 2027), jamais déduits du libellé
+  const S = (a, c, d) => [['1re A', a], ['1re C', c], ['1re D', d]];
+  const T = [['Terminale C', 158], ['Terminale D', 159]];
+  assert.deepEqual(Object.fromEntries(data.VIDEOS.filter((v) => v.eschool).map((v) => [v.code, v.eschool])), {
+    'PUB-LEC-01': 204, 'PUB-LEC-02': 180, 'PUB-LEC-03': 162, 'PUB-LEC-04': 157, 'PUB-LEC-05': 220, 'PUB-LEC-06': 175,
+    'PUB-LEC-07': 131, 'PUB-LEC-08': 215, 'PUB-LEC-09': 216,
+    'CAP-01': S(145, 146, 147), 'CAP-02': T, 'CAP-04': 148, 'CAP-05': 152, 'CAP-06': T, 'CAP-07': 144, 'CAP-08': 157, 'CAP-09': S(145, 146, 147),
+    'TUT-TP-02': S(145, 146, 147), 'TUT-TP-03': 51, 'TUT-TP-04': T, 'TUT-TP-05': 157, 'TUT-TP-06': 157, 'TUT-TP-07': 152,
+  });
+  // Sans numéro sûr : inscription générale (Physique-Chimie sans niveau, cours du CE1 à vérifier, « un cours »)
+  for (const c of ['CAP-03', 'TUT-TP-01', 'TUT-PLT-01', 'TUT-PLT-02']) assert.equal(data.VIDEOS.find((v) => v.code === c).eschool, undefined, c);
+  assert.equal(data.ESCHOOL.cours, 'https://e-school.eduweb.ci/enrol/index.php?id=');
+
+  const h = await rendre('2027-01-02T12:00:00Z');
+  const carte = (code) => { const i = h.indexOf('<article class="mt-carte" data-c="' + code + '"'); return h.slice(i, h.indexOf('</article>', i)); };
+  const ETAPES = '<ol class="mt-abo__etapes"><li>Crée ton compte.</li><li>Confirme ton courriel.</li><li>Paie l’abonnement annuel : ton cours s’ouvre dès que le paiement est validé.</li></ol>';
+  // Un seul cours : bouton, trois étapes, « J'ai déjà un compte », même adresse
+  const c9 = carte('PUB-LEC-09');
+  const u9 = 'https://e-school.eduweb.ci/enrol/index.php?id=216';
+  assert.ok(c9.includes('<div class="mt-abo"><a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="' + u9 + '">Abonne-toi : Philosophie Terminale C, D, E</a>' + ETAPES
+    + '<a class="mt-abo__compte" target="_blank" rel="noopener" href="' + u9 + '">J’ai déjà un compte</a></div>'));
+  assert.doesNotMatch(c9, /signup\.php/);
+  // Plusieurs séries : un bouton par série, nom complet pour les lecteurs d'écran
+  const c1 = carte('CAP-01');
+  assert.match(c1, /<div class="mt-abo__t">Abonne-toi : Physique-Chimie 1re, choisis ta série :<\/div>/);
+  assert.deepEqual([...c1.matchAll(/href="https:\/\/e-school\.eduweb\.ci\/enrol\/index\.php\?id=(\d+)" aria-label="([^"]+)">([^<]+)<\/a>/g)].map((m) => [m[1], m[2], m[3]]),
+    [['145', 'Abonne-toi : Physique-Chimie 1re A', '1re A'], ['146', 'Abonne-toi : Physique-Chimie 1re C', '1re C'], ['147', 'Abonne-toi : Physique-Chimie 1re D', '1re D']]);
+  assert.ok(c1.includes(ETAPES));
+  const c4 = carte('TUT-TP-04');
+  assert.deepEqual([...c4.slice(c4.indexOf('<div class="mt-abo">')).matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]), ['Abonne-toi : Physique-Chimie Terminale C', 'Abonne-toi : Physique-Chimie Terminale D']);
+  // Inchangés : inscription générale, participation aux jeux
+  for (const c of ['CAP-03', 'TUT-TP-01']) assert.match(carte(c), /<a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="https:\/\/e-school\.eduweb\.ci\/login\/signup\.php">Abonne-toi : [^<]+<\/a>/, c);
+  assert.match(carte('TUT-PLT-02'), /href="https:\/\/e-school\.eduweb\.ci\/login\/signup\.php">Abonne-toi à un cours<\/a>/);
+  assert.match(carte('ANN-02'), /href="https:\/\/e-school\.eduweb\.ci\/login\/signup\.php">Crée ton compte pour participer<\/a>/);
+  // Liens généraux contrôlés, inchangés
+  assert.match(h, /Déjà inscrit \? <a class="mt-lien-clair" target="_blank" rel="noopener" href="https:\/\/e-school\.eduweb\.ci\/login\/index\.php">Connecte-toi<\/a>/);
+  assert.match(h, /<a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="https:\/\/e-school\.eduweb\.ci\/login\/index\.php">Continuer sur E-School EduWeb<\/a>/);
+  // Lecteur et écran de fin : le bloc de la carte, repris tel quel (écran de fin sans les étapes)
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8');
+  assert.match(js, /var bloc = document\.querySelector\('\.mt-carte\[data-c="' \+ x\.c \+ '"\] \.mt-abo'\);/);
+  assert.match(js, /\$\('mtDa'\)\.innerHTML = res\(x\) \+ prix\(x\) \+ cta\(x\) \+/);
+  assert.match(js, /\$\('mtFa'\)\.innerHTML = cta\(cur, 'btn--amber', true\);/);
 });

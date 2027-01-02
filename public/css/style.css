@@ -2030,6 +2030,19 @@ body { animation: pageFade 0.4s ease; }
 .mt-carte__t { font-size: 1.16rem; font-family: var(--font-title); font-weight: 600; line-height: 1.2; }
 .mt-carte__co p { margin: 0; color: #56655a; font-size: .95rem; flex: 1; }
 .mt-carte__co .btn { font-size: .93rem; padding: 10px 12px; margin-top: 6px; }
+/* Bloc « Abonne-toi » vers le cours E-School de la vidéo : bouton(s), trois étapes, « J'ai déjà un compte » */
+.mt-abo { display: flex; flex-direction: column; gap: 6px; }
+.mt-abo .mt-cta { margin-top: 0; }
+.mt-abo__t { font-weight: 700; font-size: .93rem; }
+.mt-abo__series { display: flex; flex-wrap: wrap; gap: 6px; }
+.mt-abo__series .mt-cta { flex: 1 1 auto; }
+.mt-abo__etapes { margin: 2px 0 0; padding-left: 20px; font-size: .84rem; color: #56655a; }
+.mt-abo__etapes li { margin: 1px 0; }
+.mt-abo__compte { font-size: .88rem; color: var(--primary-dark); font-weight: 600; }
+a.mt-abo__compte { text-decoration: underline; text-underline-offset: 3px; }
+.mt-pied .mt-abo { flex: 1 1 260px; }
+.mt-fin .mt-abo { align-items: center; }
+.mt-fin .mt-abo__t, .mt-fin .mt-abo__compte { color: #fff; }
 .mt-res { font-size: .9rem; color: #6b4e00; background: #fff4d1; border-radius: 8px; padding: 6px 10px; }
 .mt-prix { color: var(--ink); font-size: .9rem; }
 .mt-prix b { font-weight: 700; }
