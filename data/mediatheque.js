@@ -96,7 +96,8 @@ const A_LA_UNE = ['PUB-LEC-04', 'TUT-TP-02', 'CAP-09'];
 
 // Abonnements annuels élève (E-School EduWeb), pour le calculateur
 // Abonnement annuel, par discipline et par niveau (tarifs fixés par l'utilisateur le 12 décembre 2026) : élève ;
-// enseignant (l'Inspecteur pédagogique d'APFC suit le parcours de l'enseignant, au même tarif) ; primaire : un seul
+// enseignant (l'Encadreur d'APFC suit le parcours de l'enseignant, aux mêmes tarifs que les enseignants du secondaire :
+// rappel de l'utilisateur du 2 janvier 2027) ; primaire : un seul
 // tarif par classe, pour tous
 const TARIFS = { primaire: 15000, cycle1: 5000, cycle2: 10000, enseignant: { cycle1: 15000, cycle2: 20000 } };
 const ESCHOOL = {

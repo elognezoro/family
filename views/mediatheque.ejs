@@ -133,8 +133,9 @@
     </div>
 
     <%# Intérêt de l'abonnement pour chaque public (demande de l'utilisateur, 2 janvier 2027). Faits fixés par l'utilisateur :
-        tarifs (data/mediatheque.js), statut choisi par l'abonné (élève, enseignant, inspecteur), Inspecteur d'APFC au parcours
-        et au tarif de l'enseignant mais dans ses propres groupes, APFC choisie dans le profil, primaire du CE1 au CM2. %>
+        tarifs (data/mediatheque.js), statut choisi par l'abonné (élève, enseignant, inspecteur), Encadreur d'APFC au parcours
+        de l'enseignant et aux mêmes tarifs que les enseignants du secondaire (rappelé par l'utilisateur le 2 janvier 2027),
+        mais dans ses propres groupes, APFC choisie dans le profil, primaire du CE1 au CM2. %>
     <section class="mt-publics" id="pourquoi-s-abonner" aria-labelledby="mtPubT">
       <h2 id="mtPubT">Pourquoi s’abonner à E-School EduWeb ?</h2>
       <p class="mt-publics__intro">Un abonnement annuel (12 mois), par discipline et par niveau : pour apprendre, pour enseigner ou pour encadrer.</p>
@@ -165,9 +166,11 @@
           <ul>
             <li>Les contenus mêmes que suivent les enseignants que vous encadrez et leurs élèves : leçons, exercices, TP virtuels, devoirs.</li>
             <li>Des leçons complètes, de la situation d’apprentissage à l’évaluation, pour nourrir vos animations pédagogiques, vos visites de classe et la formation continue.</li>
-            <li>Inspecteurs d’APFC : le parcours de l’enseignant, au tarif enseignant, dans des groupes qui vous sont propres. Vous indiquez votre APFC dans votre profil.</li>
-            <li>Conseillers pédagogiques d’IEPP : les contenus du primaire, du CE1 au CM2 (Maternelle, CP1 et CP2 à venir), à <%= fcfa(tarifs.primaire) %> par classe.</li>
+            <li>Inspecteurs d’APFC : le parcours de l’enseignant, dans des groupes qui vous sont propres. Vous indiquez votre APFC dans votre profil.</li>
+            <li>Conseillers pédagogiques d’IEPP : les contenus du primaire, du CE1 au CM2 (Maternelle, CP1 et CP2 à venir).</li>
           </ul>
+          <%# Encadreurs d'APFC : mêmes tarifs que les enseignants du secondaire (rappel de l'utilisateur, 2 janvier 2027) %>
+          <p class="mt-public__prix">Encadreurs d’APFC : mêmes tarifs que les enseignants du secondaire, <b><%= fcfa(tarifs.enseignant.cycle1) %></b> par discipline et par niveau de la 6e à la 3e, <b><%= fcfa(tarifs.enseignant.cycle2) %></b> de la 2nde à la Terminale. Conseillers pédagogiques d’IEPP : <b><%= fcfa(tarifs.primaire) %></b> par classe au primaire.</p>
         </article>
       </div>
       <div class="mt-actions">

@@ -488,7 +488,10 @@ test('« Pourquoi s’abonner » : élèves, enseignants, encadreurs pédagogiqu
   assert.deepEqual(data.TARIFS, { primaire: 15000, cycle1: 5000, cycle2: 10000, enseignant: { cycle1: 15000, cycle2: 20000 } });
   assert.match(sec, /<b>5 000 FCFA<\/b> par discipline de la 6e à la 3e, <b>10 000 FCFA<\/b> de la 2nde à la Terminale, <b>15 000 FCFA<\/b> par classe au primaire/);
   assert.match(sec, /Tarif enseignant : <b>15 000 FCFA<\/b> par discipline et par niveau de la 6e à la 3e, <b>20 000 FCFA<\/b> de la 2nde à la Terminale/);
-  assert.match(sec, /Inspecteurs d’APFC : le parcours de l’enseignant, au tarif enseignant, dans des groupes qui vous sont propres/);
+  assert.match(sec, /Inspecteurs d’APFC : le parcours de l’enseignant, dans des groupes qui vous sont propres/);
+  // Encadreurs d'APFC : mêmes tarifs que les enseignants du secondaire (rappel de l'utilisateur, 2 janvier 2027)
+  const encadreurs = sec.slice(sec.indexOf('Encadreurs pédagogiques</h3>'));
+  assert.match(encadreurs, /Encadreurs d’APFC : mêmes tarifs que les enseignants du secondaire, <b>15 000 FCFA<\/b> par discipline et par niveau de la 6e à la 3e, <b>20 000 FCFA<\/b> de la 2nde à la Terminale\. Conseillers pédagogiques d’IEPP : <b>15 000 FCFA<\/b> par classe au primaire\./);
   assert.match(sec, /du CE1 au CM2 \(Maternelle, CP1 et CP2 à venir\)/, 'primaire : seuls les niveaux qui ont des contenus');
   assert.match(sec, new RegExp('<a class="btn btn--primary" target="_blank" rel="noopener" href="' + data.ESCHOOL.inscription + '">Créer un compte gratuit et choisir son statut</a>'));
   assert.match(sec, /<button type="button" class="btn btn--ghost" data-c="TUT-PLT-02">Voir comment choisir son statut<\/button>/, 'vidéo du statut, en ligne');
