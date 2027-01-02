@@ -198,7 +198,7 @@ test('rubrique dont les cartes visibles sont réservées : même réponse au rob
     const robot = await get('/mediatheque/eduweb-en-bref', ROBOTS.WhatsApp);
     assert.equal(robot.status, 200);
     assert.match(await robot.text(), /og:url" content="[^"]+\/mediatheque\/eduweb-en-bref"/);
-    assert.equal((await get('/mediatheque/Decouvrir-une-discipline', ROBOTS.WhatsApp)).status, 301);
+    assert.equal((await get('/mediatheque/Eduweb-en-bref', ROBOTS.WhatsApp)).status, 301);
   } finally { data.VIDEOS.pop(); }
 });
 test('robots d’aperçu : balises tout de suite, sans lire la base ni attendre le stockage, jamais gardées par le CDN', async () => {

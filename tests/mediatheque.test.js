@@ -605,6 +605,10 @@ test('aperçu d’après le catalogue seul : mêmes règles que la page (rien av
   assert.deepEqual(mt.apercuCatalogue(base, { rub: 'Capsules' }, JOUR), { rediriger: '/mediatheque/capsules', statut: 301 });
   assert.deepEqual(mt.apercuCatalogue(base, { rub: 'eduweb-en-bref' }, JOUR), { rediriger: '/mediatheque', statut: 302 }, 'rubrique vide');
   assert.equal(mt.apercuCatalogue(base, { rub: 'decouvrir-une-discipline' }, JOUR).partage.url, base + '/mediatheque/decouvrir-une-discipline', 'PUB-DIS-02 et 04 revenues le 2 janvier 2027');
+  // PUB-DIS-04 : un abonnement ouvre une classe, pas les 13 TP (3 en CE1, 2 en CE2, 4 en CM1, 4 en CM2)
+  const micro = data.VIDEOS.find((v) => v.code === 'PUB-DIS-04');
+  assert.match(micro.texte, /de 2 à 4 dans le cours de chaque classe/);
+  assert.equal(micro.prix, data.TARIFS.primaire);
   assert.match(mt.apercuCatalogue(base, {}, JOUR).partage.image, /\/mediatheque\/vignette\/TUT-TP-02\.v1\.jpg$/);
 }));
 
