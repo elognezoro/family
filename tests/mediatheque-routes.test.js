@@ -191,13 +191,13 @@ test('navigateurs intégrés (Snapchat, Pinterest, Facebook, Instagram…) : la 
 });
 
 test('rubrique dont les cartes visibles sont réservées : même réponse au robot qu’au visiteur', async () => {
-  data.VIDEOS.push({ code: 'PUB-DIS-98', titre: 'Essai réservé', texte: '', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'R', duree: '' });
+  data.VIDEOS.push({ code: 'PUB-PLT-98', titre: 'Essai réservé', texte: '', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'R', duree: '' });
   try {
-    const visiteur = await get('/mediatheque/decouvrir-une-discipline', NAVIGATEURS['Chrome Android']);
+    const visiteur = await get('/mediatheque/eduweb-en-bref', NAVIGATEURS['Chrome Android']);
     assert.equal(visiteur.status, 200);
-    const robot = await get('/mediatheque/decouvrir-une-discipline', ROBOTS.WhatsApp);
+    const robot = await get('/mediatheque/eduweb-en-bref', ROBOTS.WhatsApp);
     assert.equal(robot.status, 200);
-    assert.match(await robot.text(), /og:url" content="[^"]+\/mediatheque\/decouvrir-une-discipline"/);
+    assert.match(await robot.text(), /og:url" content="[^"]+\/mediatheque\/eduweb-en-bref"/);
     assert.equal((await get('/mediatheque/Decouvrir-une-discipline', ROBOTS.WhatsApp)).status, 301);
   } finally { data.VIDEOS.pop(); }
 });

@@ -80,8 +80,9 @@ test('parution datée : chaque vidéo à sa date, à 12 h GMT (ancien calendrier
 }));
 
 // Vidéos non conformes supprimées de la médiathèque (fiche, vignette et fichier) le 1er janvier 2027
-// Les cinq vidéos à refaire sont revenues dans leur nouvelle version (TUT-TP-05, 06, 07, TUT-PLT-01, 03)
-const SUPPRIMEES = ['TUT-PLT-04', 'PUB-PLT-01', 'PUB-PLT-02', 'ANN-01', 'PUB-DIS-01', 'PUB-DIS-02', 'PUB-DIS-03', 'PUB-DIS-04'];
+// Les cinq vidéos à refaire sont revenues dans leur nouvelle version (TUT-TP-05, 06, 07, TUT-PLT-01, 03) ;
+// PUB-DIS-02 et PUB-DIS-04 sont revenues le 2 janvier 2027, par exception de l'utilisateur
+const SUPPRIMEES = ['TUT-PLT-04', 'PUB-PLT-01', 'PUB-PLT-02', 'ANN-01', 'PUB-DIS-01', 'PUB-DIS-03'];
 
 test('pas de lecteur vide ; carte réservée ou masquée : jamais d’adresse de fichier', () => {
   const l = mt.visibles(d('2027-02-01T00:00:00Z'), MEDIAS);
@@ -105,7 +106,7 @@ test('vidéos non conformes supprimées : ni fiche, ni vignette', () => {
     assert.ok(!data.VIDEOS.some((v) => v.code === c), c + ' : fiche supprimée');
     assert.ok(!fs.existsSync(path.join(__dirname, '..', 'public', 'images', 'mediatheque', c + '.webp')), c + ' : vignette supprimée');
   }
-  assert.equal(data.VIDEOS.length, 29, '22 vidéos conformes, les 5 refaites, la vidéo des jeux et PUB-LEC-09 (2 janvier 2027)');
+  assert.equal(data.VIDEOS.length, 31, '22 vidéos conformes, les 5 refaites, la vidéo des jeux, PUB-LEC-09, PUB-DIS-02 et PUB-DIS-04 (2 janvier 2027)');
   data.VIDEOS.forEach((v) => assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', 'images', 'mediatheque', v.code + '.webp')), v.code + ' : vignette présente'));
 });
 
@@ -558,11 +559,11 @@ test('avant lecture : adresse inconnue ou vidéo non parue, sans lire la base ni
 
 test('rubrique dont les cartes visibles sont réservées : son lien de partage mène bien à elle', () => {
   const JOUR = d('2027-02-01T00:00:00Z');
-  data.VIDEOS.push({ code: 'PUB-DIS-98', titre: 'Essai réservé', texte: '', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'R', duree: '' });
+  data.VIDEOS.push({ code: 'PUB-PLT-98', titre: 'Essai réservé', texte: '', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'R', duree: '' });
   try {
     const l = mt.visibles(JOUR, MEDIAS);
-    assert.equal(mt.cible(l, { rub: 'decouvrir-une-discipline' }, JOUR).rubrique.prefixe, 'PUB-DIS');
-    const p = mt.partage('https://x', { rubrique: data.RUBRIQUES.find((r) => r.prefixe === 'PUB-DIS'), liste: l });
+    assert.equal(mt.cible(l, { rub: 'eduweb-en-bref' }, JOUR).rubrique.prefixe, 'PUB-PLT');
+    const p = mt.partage('https://x', { rubrique: data.RUBRIQUES.find((r) => r.prefixe === 'PUB-PLT'), liste: l });
     assert.doesNotMatch(p.description, /gratuitement|Essai réservé/);
   } finally { data.VIDEOS.pop(); }
 });
@@ -602,7 +603,8 @@ test('aperçu d’après le catalogue seul : mêmes règles que la page (rien av
   assert.deepEqual(mt.apercuCatalogue(base, { rub: 'visite-une-lecon-complete' }, JOUR), { rediriger: '/mediatheque', statut: 302 });
   assert.equal(mt.apercuCatalogue(base, { rub: 'capsules' }, JOUR).partage.url, base + '/mediatheque/capsules');
   assert.deepEqual(mt.apercuCatalogue(base, { rub: 'Capsules' }, JOUR), { rediriger: '/mediatheque/capsules', statut: 301 });
-  assert.deepEqual(mt.apercuCatalogue(base, { rub: 'decouvrir-une-discipline' }, JOUR), { rediriger: '/mediatheque', statut: 302 }, 'rubrique vide');
+  assert.deepEqual(mt.apercuCatalogue(base, { rub: 'eduweb-en-bref' }, JOUR), { rediriger: '/mediatheque', statut: 302 }, 'rubrique vide');
+  assert.equal(mt.apercuCatalogue(base, { rub: 'decouvrir-une-discipline' }, JOUR).partage.url, base + '/mediatheque/decouvrir-une-discipline', 'PUB-DIS-02 et 04 revenues le 2 janvier 2027');
   assert.match(mt.apercuCatalogue(base, {}, JOUR).partage.image, /\/mediatheque\/vignette\/TUT-TP-02\.v1\.jpg$/);
 }));
 
@@ -620,10 +622,10 @@ test('page d’aperçu des robots : balises complètes, sans rien d’autre à c
 
 test('rubrique dont les cartes visibles sont réservées : l’aperçu mène aussi à elle', () => {
   const JOUR = d('2027-02-01T00:00:00Z');
-  data.VIDEOS.push({ code: 'PUB-DIS-98', titre: 'Essai réservé', texte: '', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'R', duree: '' });
+  data.VIDEOS.push({ code: 'PUB-PLT-98', titre: 'Essai réservé', texte: '', cycle: '', discipline: 'EduWeb', cours: '', prix: 0, acces: 'R', duree: '' });
   try {
-    const a = mt.apercuCatalogue('https://x', { rub: 'decouvrir-une-discipline' }, JOUR);
-    assert.equal(a.rubrique.prefixe, 'PUB-DIS');
+    const a = mt.apercuCatalogue('https://x', { rub: 'eduweb-en-bref' }, JOUR);
+    assert.equal(a.rubrique.prefixe, 'PUB-PLT');
     assert.doesNotMatch(a.partage.description, /Essai réservé/);
     assert.equal(a.partage.image, '', 'pas de vignette de carte réservée');
   } finally { data.VIDEOS.pop(); }
@@ -730,6 +732,7 @@ test('boutons « Abonne-toi » : vers le cours de la vidéo, trois étapes, « J
     'PUB-LEC-01': 204, 'PUB-LEC-02': 180, 'PUB-LEC-03': 162, 'PUB-LEC-04': 157, 'PUB-LEC-05': 220, 'PUB-LEC-06': 175,
     'PUB-LEC-07': 131, 'PUB-LEC-08': 215, 'PUB-LEC-09': 216,
     'CAP-01': S(145, 146, 147), 'CAP-02': T, 'CAP-03': [['1re C', 146], ['1re D', 147]], 'CAP-04': 148, 'CAP-05': 152, 'CAP-06': T, 'CAP-07': 144, 'CAP-08': 157, 'CAP-09': S(145, 146, 147),
+    'PUB-DIS-02': 215,
     'TUT-TP-01': 5, 'TUT-TP-02': S(145, 146, 147), 'TUT-TP-03': 51, 'TUT-TP-04': T, 'TUT-TP-05': 157, 'TUT-TP-06': 157, 'TUT-TP-07': 152,
   });
   // Liste du hub (libellé du cours → numéro) : le numéro de chaque vidéo doit être celui du cours qu'elle affiche
