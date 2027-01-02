@@ -26,7 +26,7 @@
     };
     var etapes = '<ol class="mt-abo__etapes"><li>Crée ton compte.</li><li>Confirme ton courriel.</li><li>Paie l’abonnement annuel : ton cours s’ouvre dès que le paiement est validé.</li></ol>';
     if (cours.length === 1) {
-      return '<div class="mt-abo">' + lien(cours[0][1], c, libelle) + etapes + lien(cours[0][1], 'mt-abo__compte', 'J’ai déjà un compte') + '</div>';
+      return '<div class="mt-abo">' + lien(cours[0][1], c, libelle) + etapes + lien(cours[0][1], 'mt-abo__compte', 'J’ai déjà un compte', 'J’ai déjà un compte : ' + v.cours) + '</div>';
     }
     // Vidéo commune à plusieurs séries : un bouton par série ; le même bouton sert à qui a déjà un compte
     var matiere = v.cours.replace(/ (\d.*|Terminale)$/, '');

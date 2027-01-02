@@ -153,6 +153,8 @@ test('page : inscription toujours proposée, abonnement annuel, mention de prote
   const eschool = [...new Set((h.match(/https:\/\/e-school\.eduweb\.ci[^"'\s<]*/g) || []))].sort();
   const autorisees = /^https:\/\/e-school\.eduweb\.ci\/(login\/index\.php|login\/signup\.php|enrol\/index\.php\?id=\d+)$/;
   assert.deepEqual(eschool.filter((u) => !autorisees.test(u)), [], 'aucun lien vers un TP, une activité ou une autre page');
+  const numeros = new Set(data.VIDEOS.flatMap((v) => (typeof v.eschool === 'number' ? [v.eschool] : (v.eschool || []).map((x) => x[1]))));
+  for (const u of eschool.filter((x) => x.includes('enrol/'))) assert.ok(numeros.has(Number(u.split('=')[1])), u + ' : cours d’aucune vidéo');
   assert.ok(eschool.includes('https://e-school.eduweb.ci/login/index.php') && eschool.includes('https://e-school.eduweb.ci/login/signup.php'));
   assert.doesNotMatch(h, /\/mod\/|course\/view\.php|scorm/i);
   assert.match(h, /🔒 Le TP à faire est réservé aux abonnés/);
@@ -539,6 +541,21 @@ test('boutons « Abonne-toi » : vers le cours de la vidéo, trois étapes, « J
     'CAP-01': S(145, 146, 147), 'CAP-02': T, 'CAP-04': 148, 'CAP-05': 152, 'CAP-06': T, 'CAP-07': 144, 'CAP-08': 157, 'CAP-09': S(145, 146, 147),
     'TUT-TP-02': S(145, 146, 147), 'TUT-TP-03': 51, 'TUT-TP-04': T, 'TUT-TP-05': 157, 'TUT-TP-06': 157, 'TUT-TP-07': 152,
   });
+  // Liste du hub (libellé du cours → numéro) : le numéro de chaque vidéo doit être celui du cours qu'elle affiche
+  const HUB = {
+    'Allemand 2nde': 220, 'Anglais 5e': 180, 'Français 6e': 204, 'Histoire-Géographie Terminale': 131, 'Mathématiques 4e': 162,
+    'Philosophie Terminale A': 215, 'Philosophie Terminale C, D, E': 216,
+    'Physique-Chimie 6e': 156, 'Physique-Chimie 5e': 148, 'Physique-Chimie 4e': 152, 'Physique-Chimie 3e': 157,
+    'Physique-Chimie 2nde A': 143, 'Physique-Chimie 2nde C': 144, 'Physique-Chimie 1re A': 145, 'Physique-Chimie 1re C': 146,
+    'Physique-Chimie 1re D': 147, 'Physique-Chimie Terminale C': 158, 'Physique-Chimie Terminale D': 159,
+    'SVT 6e': 178, 'SVT 5e': 174, 'SVT 4e': 173, 'SVT 3e': 170, 'SVT 2nde A': 171, 'SVT 2nde C': 172, 'SVT 1re A': 175,
+    'SVT 1re C': 176, 'SVT 1re D': 177, 'SVT Terminale A': 141, 'SVT Terminale C': 142, 'SVT Terminale D': 51,
+  };
+  for (const v of data.VIDEOS.filter((x) => x.eschool)) {
+    if (typeof v.eschool === 'number') assert.equal(HUB[v.cours], v.eschool, v.code + ' « ' + v.cours + ' »');
+    else for (const [serie, n] of v.eschool) assert.equal(HUB[v.discipline + ' ' + serie], n, v.code + ' ' + serie);
+    if (Array.isArray(v.eschool)) assert.ok(v.eschool.every(([serie]) => serie.startsWith(v.cours.replace(/^\S+ /, ''))), v.code + ' : séries du niveau affiché');
+  }
   // Sans numéro sûr : inscription générale (Physique-Chimie sans niveau, cours du CE1 à vérifier, « un cours »)
   for (const c of ['CAP-03', 'TUT-TP-01', 'TUT-PLT-01', 'TUT-PLT-02']) assert.equal(data.VIDEOS.find((v) => v.code === c).eschool, undefined, c);
   assert.equal(data.ESCHOOL.cours, 'https://e-school.eduweb.ci/enrol/index.php?id=');
@@ -550,14 +567,21 @@ test('boutons « Abonne-toi » : vers le cours de la vidéo, trois étapes, « J
   const c9 = carte('PUB-LEC-09');
   const u9 = 'https://e-school.eduweb.ci/enrol/index.php?id=216';
   assert.ok(c9.includes('<div class="mt-abo"><a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="' + u9 + '">Abonne-toi : Philosophie Terminale C, D, E</a>' + ETAPES
-    + '<a class="mt-abo__compte" target="_blank" rel="noopener" href="' + u9 + '">J’ai déjà un compte</a></div>'));
+    + '<a class="mt-abo__compte" target="_blank" rel="noopener" href="' + u9 + '" aria-label="J’ai déjà un compte : Philosophie Terminale C, D, E">J’ai déjà un compte</a></div>'));
+  // Chaque carte rendue porte l'adresse de son cours (ou de chacune de ses séries)
+  for (const v of data.VIDEOS.filter((x) => x.eschool && h.includes('data-c="' + x.code + '"'))) {
+    const ids = typeof v.eschool === 'number' ? [v.eschool] : v.eschool.map((x) => x[1]);
+    const rendus = [...carte(v.code).matchAll(/enrol\/index\.php\?id=(\d+)/g)].map((m) => Number(m[1]));
+    assert.deepEqual([...new Set(rendus)], ids, v.code);
+    assert.doesNotMatch(carte(v.code), /signup\.php/, v.code);
+  }
   assert.doesNotMatch(c9, /signup\.php/);
   // Plusieurs séries : un bouton par série, nom complet pour les lecteurs d'écran
   const c1 = carte('CAP-01');
   assert.match(c1, /<div class="mt-abo__t">Abonne-toi : Physique-Chimie 1re, choisis ta série :<\/div>/);
-  assert.deepEqual([...c1.matchAll(/href="https:\/\/e-school\.eduweb\.ci\/enrol\/index\.php\?id=(\d+)" aria-label="([^"]+)">([^<]+)<\/a>/g)].map((m) => [m[1], m[2], m[3]]),
+  assert.deepEqual([...c1.matchAll(/<a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="https:\/\/e-school\.eduweb\.ci\/enrol\/index\.php\?id=(\d+)" aria-label="([^"]+)">([^<]+)<\/a>/g)].map((m) => [m[1], m[2], m[3]]),
     [['145', 'Abonne-toi : Physique-Chimie 1re A', '1re A'], ['146', 'Abonne-toi : Physique-Chimie 1re C', '1re C'], ['147', 'Abonne-toi : Physique-Chimie 1re D', '1re D']]);
-  assert.ok(c1.includes(ETAPES));
+  assert.ok(c1.includes(ETAPES + '<div class="mt-abo__compte">Déjà un compte ? Choisis aussi ta série ci-dessus.</div></div>'));
   const c4 = carte('TUT-TP-04');
   assert.deepEqual([...c4.slice(c4.indexOf('<div class="mt-abo">')).matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]), ['Abonne-toi : Physique-Chimie Terminale C', 'Abonne-toi : Physique-Chimie Terminale D']);
   // Inchangés : inscription générale, participation aux jeux
@@ -585,4 +609,62 @@ test('« Leçons filmées » n’apparaît plus nulle part, liens partagés comp
     textes.push(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
   }
   for (const t of textes) assert.doesNotMatch(t, /le[çc]ons? film[ée]es?/i);
+});
+
+// Mini-DOM pour exécuter cta() de public/js/mediatheque.js sur le bloc rendu d'une carte
+function miniDom(html) {
+  const el = (tag, attrs, parentNode) => {
+    const n = { tag, attrs, children: [], parentNode };
+    n.classList = {
+      add: (c) => { n.attrs.class = (n.attrs.class ? n.attrs.class + ' ' : '') + c; },
+      remove: (c) => { n.attrs.class = (n.attrs.class || '').split(' ').filter((x) => x && x !== c).join(' '); },
+    };
+    n.querySelectorAll = (sel) => { const out = []; const k = sel.slice(1); (function f(x) { for (const c of x.children || []) { if (c.attrs && (c.attrs.class || '').split(' ').includes(k)) out.push(c); f(c); } })(n); return out; };
+    n.removeChild = (c) => { n.children = n.children.filter((x) => x !== c); };
+    n.cloneNode = () => { const copie = (x, p) => { if (x.text !== undefined) return { text: x.text, parentNode: p }; const y = el(x.tag, { ...x.attrs }, p); y.children = x.children.map((c) => copie(c, y)); return y; }; return copie(n, null); };
+    Object.defineProperty(n, 'outerHTML', { get: () => { const ser = (x) => x.text !== undefined ? x.text : '<' + x.tag + Object.entries(x.attrs).map(([a, v]) => ' ' + a + '="' + v + '"').join('') + '>' + x.children.map(ser).join('') + '</' + x.tag + '>'; return ser(n); } });
+    return n;
+  };
+  const racine = el('#', {}, null); let cur = racine; let m;
+  const re = /<(\/?)([a-z0-9]+)((?:\s+[a-z-]+="[^"]*")*)\s*>|([^<]+)/gi;
+  while ((m = re.exec(html))) {
+    if (m[4] !== undefined) { cur.children.push({ text: m[4], parentNode: cur }); continue; }
+    if (m[1]) { cur = cur.parentNode; continue; }
+    const attrs = {}; for (const a of m[3].matchAll(/([a-z-]+)="([^"]*)"/gi)) attrs[a[1]] = a[2];
+    const n = el(m[2], attrs, cur); cur.children.push(n); cur = n;
+  }
+  return racine.children[0];
+}
+
+test('lecteur et écran de fin : cta() reprend le bloc « Abonne-toi » de la carte (écran de fin ambre, sans les étapes)', async () => {
+  const h = await rendre('2027-01-02T12:00:00Z');
+  const blocDe = (code) => {
+    const i = h.indexOf('<article class="mt-carte" data-c="' + code + '"'); if (i < 0) return null;
+    const a = h.indexOf('<div class="mt-abo">', i); if (a < 0 || a > h.indexOf('</article>', i)) return null;
+    let n = 0; const re = /<(\/?)div\b[^>]*>/g; re.lastIndex = a; let m;
+    while ((m = re.exec(h))) { n += m[1] ? -1 : 1; if (!n) return h.slice(a, re.lastIndex); }
+    return null;
+  };
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'mediatheque.js'), 'utf8').replace(/\r\n/g, '\n');
+  const src = js.slice(js.indexOf('  function cta(x, classe, court) {'), js.indexOf('\n  function ouvrir('));
+  const document = { querySelector: (sel) => { const m = /^\.mt-carte\[data-c="([^"]+)"\] \.mt-abo$/.exec(sel); const b = m && blocDe(m[1]); return b ? miniDom(b) : null; } };
+  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const cta = new Function('document', 'esc', 'S', src + '\nreturn cta;')(document, esc, data.ESCHOOL.inscription);
+  // Lecteur : le bloc tel quel
+  const b9 = blocDe('PUB-LEC-09');
+  assert.ok(b9);
+  assert.equal(cta({ c: 'PUB-LEC-09', co: 'Philosophie Terminale C, D, E' }), b9);
+  // Écran de fin : sans les étapes, boutons ambre, « J'ai déjà un compte » gardé
+  const fin9 = cta({ c: 'PUB-LEC-09', co: 'Philosophie Terminale C, D, E' }, 'btn--amber', true);
+  assert.doesNotMatch(fin9, /mt-abo__etapes|btn--primary|signup\.php/);
+  assert.match(fin9, /<a class="btn mt-cta btn--amber" target="_blank" rel="noopener" href="https:\/\/e-school\.eduweb\.ci\/enrol\/index\.php\?id=216">Abonne-toi : Philosophie Terminale C, D, E<\/a>/);
+  assert.match(fin9, /href="https:\/\/e-school\.eduweb\.ci\/enrol\/index\.php\?id=216" aria-label="[^"]+">J’ai déjà un compte<\/a>/);
+  const fin1 = cta({ c: 'CAP-01', co: 'Physique-Chimie 1re' }, 'btn--amber', true);
+  assert.deepEqual([...fin1.matchAll(/class="btn mt-cta btn--amber"[^>]*id=(\d+)"/g)].map((m) => m[1]), ['145', '146', '147']);
+  assert.match(fin1, /Déjà un compte \? Choisis aussi ta série ci-dessus\./);
+  assert.doesNotMatch(fin1, /mt-abo__etapes/);
+  assert.ok(cta({ c: 'CAP-01', co: 'Physique-Chimie 1re' }).includes('<ol class="mt-abo__etapes">'), 'étapes gardées dans le lecteur');
+  // Sans bloc (pas de numéro sûr) : l'inscription générale, comme avant
+  assert.equal(cta({ c: 'CAP-03', co: 'Physique-Chimie' }), '<a class="btn btn--primary mt-cta" target="_blank" rel="noopener" href="https://e-school.eduweb.ci/login/signup.php">Abonne-toi : Physique-Chimie</a>');
+  assert.equal(blocDe('CAP-03'), null);
 });
