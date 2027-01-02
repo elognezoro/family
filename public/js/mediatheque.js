@@ -114,7 +114,7 @@
   }
   function ouvrir(x) {
     cur = x;
-    compteePourCetteOuverture = false;
+    nouvelleOuverture();
     var src = x.a === 'P' ? ((window.innerWidth < window.innerHeight && x.v) || x.h || x.v) : '';
     $('mtFin').hidden = true;
     essaiSecours = false;
@@ -186,24 +186,51 @@
   dlg.addEventListener('close', function () { if (dlg.open) return; apresFermeture(); vid.pause(); vid.removeAttribute('src'); vid.load(); });
   // Clic sur le fond : fermeture
   dlg.addEventListener('click', function (e) { if (e.target === dlg) fermer(); });
-  // ─── Compteur de visionnage : une vue quand la lecture a vraiment commencé (3 s) ───
-  // Même vidéo, même navigateur : pas de nouvelle vue avant 6 heures (le serveur filtre aussi).
-  var compteePourCetteOuverture = false;
+  // ─── Compteur de visionnage : une vue après 3 s de lecture réelle (avancer la barre ne compte pas) ───
+  // Même vidéo, même navigateur : pas de nouvelle vue avant 6 heures (le serveur filtre aussi). Le repère de
+  // 6 h est posé à l'envoi (page quittée avant la réponse : pas de seconde vue) et retiré si le serveur refuse
+  // ou ne répond pas ; le nombre affiché n'augmente que si le serveur a compté la vue (réponse 204).
+  var compteePourCetteOuverture = false, joue = 0, dernierT = null;
+  function nouvelleOuverture() { compteePourCetteOuverture = false; joue = 0; dernierT = null; }
   var libelle = function (n) { return n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0') + '\u00a0vue' + (n > 1 ? 's' : ''); };
   function lire(cle) { try { return Number(localStorage.getItem(cle)) || 0; } catch (e) { return 0; } }
   function garder(cle, v) { try { localStorage.setItem(cle, String(v)); } catch (e) { /* navigation privée */ } }
+  function oublier(cle) { try { localStorage.removeItem(cle); } catch (e) { /* navigation privée */ } }
+  // Identifiant aléatoire de ce navigateur : distingue les élèves d'une même adresse internet (jamais enregistré)
+  var idNavigateur = (function () {
+    try {
+      var id = localStorage.getItem('mtNav');
+      if (!/^[a-z0-9]{8,32}$/.test(id || '')) { id = (Math.random().toString(36) + Math.random().toString(36)).replace(/[^a-z0-9]/g, '').slice(0, 20); localStorage.setItem('mtNav', id); }
+      return id;
+    } catch (e) { return ''; }
+  })();
+  ['seeking', 'play', 'waiting', 'pause'].forEach(function (type) { vid.addEventListener(type, function () { dernierT = null; }); });
   vid.addEventListener('timeupdate', function () {
-    if (!cur || cur.a !== 'P' || compteePourCetteOuverture) return;
-    if (vid.currentTime < Math.min(3, (vid.duration || 3) - 0.5)) return;
+    if (!cur || cur.a !== 'P') return;
+    if (!vid.paused && !vid.seeking) {
+      var t = vid.currentTime;
+      if (dernierT !== null && t - dernierT > 0 && t - dernierT < 2) joue += t - dernierT;
+      dernierT = t;
+    }
+    if (compteePourCetteOuverture || joue < Math.min(3, (vid.duration || 3) - 0.5)) return;
     compteePourCetteOuverture = true;
-    var cle = 'mtVue:' + cur.c;
+    var x = cur, cle = 'mtVue:' + x.c;
     if (Date.now() - lire(cle) < 6 * 3600 * 1000) return;
     garder(cle, Date.now());
-    var corps = new URLSearchParams({ code: cur.c });
-    var envoye = navigator.sendBeacon && navigator.sendBeacon('/mediatheque/vue', corps);
-    if (!envoye && window.fetch) fetch('/mediatheque/vue', { method: 'POST', body: corps, keepalive: true }).catch(function () {});
-    cur.n = (cur.n || 0) + 1;
-    document.querySelectorAll('[data-vues="' + cur.c + '"]').forEach(function (el) { el.lastChild.textContent = ' ' + libelle(cur.n); });
+    var comptee = function () {
+      x.n = (x.n || 0) + 1;
+      document.querySelectorAll('[data-vues="' + x.c + '"]').forEach(function (el) { el.lastChild.textContent = ' ' + libelle(x.n); });
+    };
+    var corps = new URLSearchParams({ code: x.c, n: idNavigateur });
+    if (window.fetch) {
+      fetch('/mediatheque/vue', { method: 'POST', body: corps, keepalive: true, credentials: 'same-origin' })
+        .then(function (r) { if (r.status === 204) comptee(); else oublier(cle); })
+        .catch(function () { oublier(cle); /* réseau : la vue sera renvoyée à la prochaine ouverture */ });
+    } else if (navigator.sendBeacon && navigator.sendBeacon('/mediatheque/vue', corps)) {
+      comptee(); // navigateur ancien : pas de réponse à lire
+    } else {
+      oublier(cle);
+    }
   });
   // Pas de menu « Enregistrer la vidéo sous… »
   vid.addEventListener('contextmenu', function (e) { e.preventDefault(); });

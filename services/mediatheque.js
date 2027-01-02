@@ -294,35 +294,58 @@ const fcfa = (n) => n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0') + '\u00a0
 // Une ligne de SiteStat par vidéo, d'identifiant « video:<CODE> », dont « visits » compte les
 // visionnages : aucune table nouvelle, donc aucune migration (les autres lignes de SiteStat sont
 // lues une à une par leur identifiant, jamais en liste). Une vue est comptée quand la lecture a
-// réellement commencé (3 secondes) ; un même navigateur ne recompte pas la même vidéo avant 6 heures,
-// et une même connexion pas avant 2 minutes.
+// réellement commencé (3 secondes de lecture) ; un même navigateur ne recompte pas la même vidéo avant
+// 6 heures. Côté serveur (mémoire de chaque instance) : un même navigateur (identifiant aléatoire gardé par
+// la page, jamais enregistré en base) pas avant 2 minutes ; une même adresse internet, partagée par une
+// classe, un cybercafé ou les abonnés d'un opérateur mobile, au plus 30 vues d'une vidéo par 10 minutes.
 const CLE_VUES = 'video:';
-const DELAI_CONNEXION = 2 * 60 * 1000; // court : plusieurs élèves d'un même réseau (école, cybercafé) partagent une adresse
-const dernieresVues = new Map(); // « ip|code » → instant de la dernière vue comptée (par instance)
+const DELAI_CONNEXION = 2 * 60 * 1000;
+const FENETRE_ADRESSE = 10 * 60 * 1000, MAX_PAR_ADRESSE = 30;
+const dernieresVues = new Map(); // « ip|navigateur|code » → instant de la dernière vue comptée
+const vuesParAdresse = new Map(); // « ip|code » → instants des vues comptées dans la fenêtre
+let derniersCompteurs = null; // derniers compteurs lus : repli si la base ne répond pas
 
 async function vues(prisma) {
   try {
     const lignes = await prisma.siteStat.findMany({ where: { id: { startsWith: CLE_VUES } }, select: { id: true, visits: true } });
-    return Object.fromEntries(lignes.map((l) => [l.id.slice(CLE_VUES.length), l.visits]));
+    derniersCompteurs = Object.fromEntries(lignes.map((l) => [l.id.slice(CLE_VUES.length), l.visits]));
+    return derniersCompteurs;
   } catch (e) {
     console.warn('[mediatheque] compteurs indisponibles :', e.message);
-    return {};
+    return derniersCompteurs || {}; // plutôt les derniers nombres connus que « 0 vue » partout
   }
 }
 
-// Compte une vue si la vidéo est visible et ouverte au public ; renvoie true si elle est comptée
-async function compterVue(prisma, { code, ip, maintenant = new Date(), lesMedias }) {
-  const v = visibles(maintenant, lesMedias).find((x) => x.code === code && x.acces === 'P');
-  if (!v) return false;
-  const cle = (ip || '?') + '|' + code, t = maintenant.getTime();
+// Compte une vue si la vidéo est ouverte au public, parue et non masquée, d'après le catalogue seul ; renvoie
+// true si elle est comptée. Le stockage n'est plus consulté : une instance qui vient de démarrer (liste vide)
+// ou dont la liste date d'avant l'envoi d'un fichier refusait des vues réelles (constaté le 2 janvier 2027).
+// navigateur : identifiant aléatoire envoyé par la page (absent : l'adresse seule sert de filtre, 2 min).
+async function compterVue(prisma, { code, ip, navigateur, maintenant = new Date() }) {
+  const fiche = data.VIDEOS.find((x) => x.code === code);
+  if (!attendue(fiche, maintenant)) return false;
+  const t = maintenant.getTime();
+  const nav = /^[a-z0-9]{8,32}$/i.test(String(navigateur || '')) ? String(navigateur) : '';
+  const cle = (ip || '?') + '|' + nav + '|' + code, cleAdresse = (ip || '?') + '|' + code;
   if (t - (dernieresVues.get(cle) || 0) < DELAI_CONNEXION) return false;
+  const recentes = (vuesParAdresse.get(cleAdresse) || []).filter((x) => t - x < FENETRE_ADRESSE);
+  if (recentes.length >= MAX_PAR_ADRESSE) return false;
+  if (dernieresVues.size > 50000) dernieresVues.clear(); // garde-fous mémoire
+  if (vuesParAdresse.size > 50000) vuesParAdresse.clear();
+  const avant = dernieresVues.get(cle);
   dernieresVues.set(cle, t);
-  if (dernieresVues.size > 50000) dernieresVues.clear(); // garde-fou mémoire
-  await prisma.siteStat.upsert({
-    where: { id: CLE_VUES + code },
-    create: { id: CLE_VUES + code, visits: 1 },
-    update: { visits: { increment: 1 } },
-  });
+  vuesParAdresse.set(cleAdresse, recentes.concat(t));
+  try {
+    await prisma.siteStat.upsert({
+      where: { id: CLE_VUES + code },
+      create: { id: CLE_VUES + code, visits: 1 },
+      update: { visits: { increment: 1 } },
+    });
+  } catch (e) {
+    // Rien d'écrit : la vue pourra être renvoyée tout de suite
+    if (avant === undefined) dernieresVues.delete(cle); else dernieresVues.set(cle, avant);
+    vuesParAdresse.set(cleAdresse, recentes);
+    throw e;
+  }
   return true;
 }
 

@@ -118,10 +118,11 @@ router.use((err, req, res, next) => next(err instanceof URIError ? undefined : e
 
 // Compteur de visionnage : appelé par la page quand une lecture a vraiment commencé
 router.post('/vue', async (req, res) => {
-  const code = String((req.body && req.body.code) || '').slice(0, 20);
+  const b = req.body || {};
+  const code = String(b.code || '').slice(0, 20);
   try {
-    // Liste en cache seulement : le compteur n'attend jamais le stockage
-    const compte = await mt.compterVue(prisma, { code, ip: req.ip, lesMedias: await mt.medias({ attendre: false }) });
+    // Catalogue seul : le compteur n'attend jamais le stockage
+    const compte = await mt.compterVue(prisma, { code, ip: req.ip, navigateur: String(b.n || '').slice(0, 40) });
     res.status(compte ? 204 : 202).end();
   } catch (e) {
     console.warn('[mediatheque] vue non comptée :', e.message);
