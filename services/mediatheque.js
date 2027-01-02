@@ -366,7 +366,10 @@ function appareilDe(ua, indice) {
 const paysDe = (p) => (/^[A-Za-z]{2}$/.test(String(p || '')) && !/^XX$/i.test(p) ? String(p).toUpperCase() : null);
 
 // Enregistre le détail d'une vue déjà comptée ; renvoie son identifiant (pour la durée regardée), ou null
-async function enregistrerVue(prisma, { code, format, source, pays, ua, indice, utilisateur, maintenant = new Date() }) {
+// Identifiant de la vue choisi par la page (24 caractères aléatoires) : la page peut envoyer le temps regardé
+// tout de suite, même rechargée ou rouverte avant la réponse
+const ID_VUE = /^v[a-z0-9]{24}$/;
+async function enregistrerVue(prisma, { id, code, format, source, pays, ua, indice, utilisateur, maintenant = new Date() }) {
   const fiche = data.VIDEOS.find((x) => x.code === code);
   if (!fiche) return null;
   let genre = null, role = null;
@@ -379,6 +382,7 @@ async function enregistrerVue(prisma, { code, format, source, pays, ua, indice, 
   try {
     const l = await prisma.vueVideo.create({
       data: {
+        ...(ID_VUE.test(String(id || '')) ? { id: String(id) } : {}),
         code, creeLe: maintenant, duree: enSecondes(fiche.duree), pays: paysDe(pays), appareil: appareilDe(ua, indice),
         format: ['H', 'V'].includes(format) ? format : null, source: ['lien', 'site'].includes(source) ? source : null, genre, role,
       },
@@ -422,7 +426,7 @@ const LIBELLES_STATS = {
   appareil: { telephone: 'Téléphone', tablette: 'Tablette', ordinateur: 'Ordinateur' },
   format: { H: 'Horizontale', V: 'Verticale' },
   source: { lien: 'Lien partagé (arrivée de l’extérieur)', site: 'Depuis le site' },
-  role: { parent: 'Parent', coach: 'Coach', commercial: 'Commercial', admin: 'Administrateur' },
+  role: { parent: 'Parent', coach: 'Coach', commercial: 'Commercial', candidat: 'Candidat (tests psychotechniques)', admin: 'Administrateur' },
 };
 const drapeau = (c) => (/^[A-Z]{2}$/.test(c || '') ? String.fromCodePoint(...[...c].map((x) => 0x1f1a5 + x.charCodeAt(0))) : '');
 function nomPays(c) {

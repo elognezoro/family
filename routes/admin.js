@@ -1218,7 +1218,8 @@ router.get('/mediatheque', requirePerm('loterie'), async (req, res) => {
       take: MAX_VUES_DETAILLEES,
     })).reverse();
   } catch (e) {
-    indisponible = e.code === 'P2021' || /does not exist|n'existe pas/i.test(e.message || '') ? 'table' : 'base';
+    // Table absente : erreur Prisma P2021 sur VueVideo seulement (base au mauvais nom, colonne manquante… : 'base')
+    indisponible = e.code === 'P2021' && /VueVideo/.test(JSON.stringify(e.meta || {}) + (e.message || '')) ? 'table' : 'base';
     console.warn('[admin/mediatheque] vues détaillées indisponibles :', e.message);
   }
   res.set('Cache-Control', 'private, no-store');

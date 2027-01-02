@@ -117,7 +117,7 @@ router.get('/:rub', async (req, res, next) => {
 router.use((err, req, res, next) => next(err instanceof URIError ? undefined : err));
 
 // Compteur de visionnage : appelé par la page quand une lecture a vraiment commencé
-// Réponses : 201 { id } vue comptée et détaillée (statistiques), 204 comptée sans détail, 202 non comptée
+// Réponses : 204 vue comptée (détaillée pour les statistiques si la table existe, sous l'identifiant choisi par la page), 202 non comptée
 router.post('/vue', async (req, res) => {
   const b = req.body || {};
   const code = String(b.code || '').slice(0, 20);
@@ -130,11 +130,11 @@ router.post('/vue', async (req, res) => {
   }
   if (!compte) return res.status(202).end();
   // Détail de la vue (statistiques des administrateurs) : ni adresse IP, ni identifiant du navigateur, ni nom
-  const id = await mt.enregistrerVue(prisma, {
-    code, format: String(b.f || ''), source: String(b.s || ''), indice: String(b.a || ''), pays: req.get('x-vercel-ip-country'),
+  await mt.enregistrerVue(prisma, {
+    id: String(b.v || '').slice(0, 40), code, format: String(b.f || ''), source: String(b.s || ''), indice: String(b.a || ''), pays: req.get('x-vercel-ip-country'),
     ua: req.get('user-agent'), utilisateur: req.session && req.session.user,
   });
-  return id ? res.status(201).json({ id }) : res.status(204).end();
+  return res.status(204).end();
 });
 
 // Temps regardé d'une vue détaillée (statistiques) : envoyé pendant la lecture, à la pause et à la fermeture

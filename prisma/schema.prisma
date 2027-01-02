@@ -168,7 +168,7 @@ model VueVideo {
   format   String?  // H (horizontal) | V (vertical)
   source   String?  // lien (arrivée de l'extérieur sur l'adresse de la vidéo) | site
   genre    String?  // Femme | Homme : compte connecté seulement
-  role     String?  // rôle du compte connecté (parent, coach, commercial, admin)
+  role     String?  // rôle du compte connecté (parent, coach, commercial, candidat, admin)
 
   @@index([creeLe])
   @@index([code])

@@ -288,29 +288,30 @@ test('POST /mediatheque/vue : 204 quand la vue est comptée (instance qui démar
   tableVuesAbsente = false;
 });
 
-test('POST /mediatheque/vue : 201 avec l’identifiant de la vue détaillée (pays, appareil, format, arrivée, genre du compte connecté)', async () => {
+test('POST /mediatheque/vue : 204, vue détaillée sous l’identifiant choisi par la page (pays, appareil, format, arrivée, genre du compte connecté)', async () => {
   const poster = (chemin, corps, h = {}) => fetch(racine + chemin, { method: 'POST', body: new URLSearchParams(corps), headers: { 'x-forwarded-for': '41.202.9.9', ...h } });
   vuesCreees.length = 0; durees.length = 0;
-  const r = await poster('/mediatheque/vue', { code: 'CAP-02', n: 'eleve0101', f: 'V', s: 'lien' }, { 'x-vercel-ip-country': 'CI', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Mobile' });
-  assert.equal(r.status, 201);
-  assert.deepEqual(await r.json(), { id: 'ckvue000000000001' });
+  const V = 'v' + 'a1b2c3d4e5'.repeat(2) + 'f6g7';
+  const r = await poster('/mediatheque/vue', { code: 'CAP-02', n: 'eleve0101', f: 'V', s: 'lien', v: V }, { 'x-vercel-ip-country': 'CI', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Mobile' });
+  assert.equal(r.status, 204, '204 comme avant : les pages ouvertes avant la mise en ligne comptent toujours la vue');
   const { creeLe, ...v } = vuesCreees[0];
   assert.ok(creeLe instanceof Date);
-  assert.deepEqual(v, { code: 'CAP-02', duree: enSecondes('CAP-02'), pays: 'CI', appareil: 'telephone', format: 'V', source: 'lien', genre: null, role: null });
+  assert.deepEqual(v, { id: V, code: 'CAP-02', duree: enSecondes('CAP-02'), pays: 'CI', appareil: 'telephone', format: 'V', source: 'lien', genre: null, role: null });
   assert.ok(!JSON.stringify(vuesCreees[0]).includes('eleve0101') && !JSON.stringify(vuesCreees[0]).includes('41.202'), 'ni identifiant du navigateur ni adresse IP');
   // Compte connecté : genre et rôle tirés de son profil ; iPad (se présente comme un Mac) : tablette
   const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
-  assert.equal((await poster('/mediatheque/vue', { code: 'CAP-02', n: 'eleve0102', a: 'tablette' }, { 'x-essai-compte': 'compte-femme', 'user-agent': ipad })).status, 201);
+  assert.equal((await poster('/mediatheque/vue', { code: 'CAP-02', n: 'eleve0102', a: 'tablette', v: 'pas-un-identifiant' }, { 'x-essai-compte': 'compte-femme', 'user-agent': ipad })).status, 204);
   assert.deepEqual([vuesCreees[1].genre, vuesCreees[1].role, vuesCreees[1].appareil], ['Femme', 'parent', 'tablette']);
+  assert.equal('id' in vuesCreees[1], false, 'identifiant mal formé (ou page plus ancienne) : identifiant donné par la base');
   assert.equal((await poster('/mediatheque/vue', { code: 'CAP-02', n: 'eleve0102' }, { 'x-essai-compte': 'compte-femme' })).status, 202, 'même navigateur, aussitôt après');
   assert.equal(vuesCreees.length, 2);
   tableVuesAbsente = true;
   assert.equal((await poster('/mediatheque/vue', { code: 'CAP-04', n: 'eleve0103' })).status, 204, 'table absente : vue comptée sans détail');
   tableVuesAbsente = false;
   // Temps regardé et part vue
-  const du = await poster('/mediatheque/vue/duree', { id: 'ckvue000000000001', s: '40', p: '35' });
+  const du = await poster('/mediatheque/vue/duree', { id: V, s: '40', p: '35' });
   assert.equal(du.status, 204);
-  assert.deepEqual(durees.at(-1), { where: { id: 'ckvue000000000001', secondes: 0, couvert: 0 }, data: { secondes: 40, couvert: 35 } });
+  assert.deepEqual(durees.at(-1), { where: { id: V, secondes: 0, couvert: 0 }, data: { secondes: 40, couvert: 35 } });
   assert.equal((await poster('/mediatheque/vue/duree', { id: 'x', s: '40' })).status, 204, 'identifiant invalide : ignoré sans erreur');
   assert.equal(durees.length, 1);
 });
